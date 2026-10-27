@@ -1,0 +1,109 @@
+from collections import Counter
+from datetime import UTC, datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.database import get_session
+from app.models import AppSetting, Report
+from app.repositories.defects import history, weights
+from app.schemas import (
+    DefectOutput,
+    DefectType,
+    PlanInput,
+    ReportInput,
+    SensitivityInput,
+    Status,
+    StatusInput,
+    Weights,
+)
+from app.services.planning import optimize, sensitivity
+from app.services.priority import ranked
+from app.services.reports import change_status, create_report
+from app.services.validation import parse_bbox
+
+router = APIRouter()
+DB = Annotated[Session, Depends(get_session)]
+
+
+@router.post("/reports", status_code=201)
+def post_report(data: ReportInput, db: DB) -> dict:
+    report = create_report(db, data)
+    db.commit()
+    return {"id": report.id, "defect_id": report.defect_id}
+
+
+@router.get("/defects", response_model=list[DefectOutput])
+def get_defects(
+    db: DB,
+    status: Status | None = None,
+    defect_type: DefectType | None = None,
+    bbox: str | None = None,
+) -> list[dict]:
+    return ranked(
+        db,
+        status.value if status else None,
+        defect_type.value if defect_type else None,
+        parse_bbox(bbox),
+    )
+
+
+@router.get("/defects/{defect_id}")
+def get_defect(defect_id: int, db: DB) -> dict:
+    defect = next((d for d in ranked(db) if d["id"] == defect_id), None)
+    if defect is None:
+        raise HTTPException(404, "Дефект не найден")
+    return {**defect, "status_history": history(db, defect_id)}
+
+
+@router.patch("/defects/{defect_id}/status")
+def patch_status(defect_id: int, data: StatusInput, db: DB) -> dict:
+    change_status(db, defect_id, data.status.value)
+    db.commit()
+    return get_defect(defect_id, db)
+
+
+@router.get("/settings/weights", response_model=Weights)
+def get_weights(db: DB) -> dict[str, float]:
+    return weights(db)
+
+
+@router.put("/settings/weights", response_model=Weights)
+def put_weights(data: Weights, db: DB) -> dict[str, float]:
+    setting = db.get(AppSetting, "weights", with_for_update=True)
+    setting.value = data.model_dump()
+    db.commit()
+    return setting.value
+
+
+@router.post("/plan")
+def plan(data: PlanInput, db: DB) -> dict:
+    return optimize(ranked(db), data.budget)
+
+
+@router.post("/plan/sensitivity")
+def plan_sensitivity(data: SensitivityInput, db: DB) -> dict:
+    factors = weights(db)
+    now = datetime.now(UTC)
+    return sensitivity(
+        ranked(db, now=now, factors=factors), data.budget, factors, data.factor.value
+    )
+
+
+@router.get("/stats")
+def stats(db: DB) -> dict:
+    items = ranked(db)
+    return {
+        "reports_count": db.scalar(select(func.count()).select_from(Report)),
+        "defects_count": len(items),
+        "by_type": dict(Counter(d["defect_type"] for d in items)),
+        "by_status": dict(Counter(d["status"] for d in items)),
+        "top_10": [d for d in items if d["status"] in {"new", "confirmed"}][:10],
+        "map": {"lat": settings.map_lat, "lon": settings.map_lon, "bbox": settings.demo_bbox},
+        "synthetic_data_present": bool(
+            db.scalar(select(Report.id).where(Report.description.like("[SYNTHETIC]%")).limit(1))
+        ),
+    }
