@@ -1,0 +1,95 @@
+from datetime import datetime
+from enum import StrEnum
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class DefectType(StrEnum):
+    pothole = "pothole"
+    bump = "bump"
+    manhole = "manhole"
+    marking = "marking"
+
+
+class RoadClass(StrEnum):
+    local = "local"
+    main = "main"
+    arterial = "arterial"
+
+
+class Status(StrEnum):
+    new = "new"
+    confirmed = "confirmed"
+    in_progress = "in_progress"
+    fixed = "fixed"
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class ReportInput(StrictModel):
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    defect_type: DefectType
+    severity: int = Field(ge=1, le=5, strict=True)
+    road_class: RoadClass
+    description: str | None = Field(default=None, max_length=500)
+
+
+class StatusInput(StrictModel):
+    status: Status
+
+
+Weight = Annotated[float, Field(ge=0, le=1)]
+
+
+class Weights(StrictModel):
+    severity: Weight = 0.4
+    confirmations: Weight = 0.25
+    road_class: Weight = 0.2
+    age: Weight = 0.15
+
+    @model_validator(mode="after")
+    def valid_sum(self):
+        if abs(sum(self.model_dump().values()) - 1) > 1e-6:
+            raise ValueError("Сумма весов должна равняться 1")
+        return self
+
+
+class Factor(StrEnum):
+    severity = "severity"
+    confirmations = "confirmations"
+    road_class = "road_class"
+    age = "age"
+
+
+class PlanInput(StrictModel):
+    budget: int = Field(ge=0, le=100_000_000, strict=True)
+
+
+class SensitivityInput(PlanInput):
+    factor: Factor = Factor.severity
+
+
+class Contribution(BaseModel):
+    normalized: float
+    weight: float
+    contribution: float
+
+
+class DefectOutput(BaseModel):
+    id: int
+    lat: float
+    lon: float
+    defect_type: DefectType
+    max_severity: int
+    road_class: RoadClass
+    confirmations_count: int
+    status: Status
+    first_reported_at: datetime
+    updated_at: datetime
+    estimated_cost: int
+    priority: float
+    explanation: dict[str, Contribution]

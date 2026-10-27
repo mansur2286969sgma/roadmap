@@ -54,7 +54,7 @@ def upgrade() -> None:
         AS t(name,base) CROSS JOIN generate_series(1,5) AS s;
     CREATE TABLE app_settings (key varchar(100) PRIMARY KEY, value json NOT NULL);
     INSERT INTO app_settings VALUES ('weights',
-        '{"severity":0.4,"confirmations":0.25,"road_class":0.2,"age":0.15}');
+        '{"severity": 0.4,"confirmations": 0.25,"road_class": 0.2,"age": 0.15}');
     """)
 
 
