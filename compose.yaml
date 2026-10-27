@@ -1,0 +1,26 @@
+name: road-priority
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: road_priority
+      POSTGRES_USER: road
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-road_local_demo}
+    volumes:
+      - road_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U road -d road_priority"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg://road:${DB_PASSWORD:-road_local_demo}@db:5432/road_priority
+    depends_on:
+      db:
+        condition: service_healthy
+volumes:
+  road_data:
