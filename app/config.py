@@ -4,6 +4,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
     database_url: str = "postgresql+psycopg://road:road_local_demo@db:5432/road_priority"
+    auto_seed: bool = True
     dedup_radius_m: float = 15.0
     map_lat: float = 54.8733
     map_lon: float = 69.15

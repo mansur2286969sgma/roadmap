@@ -1,0 +1,91 @@
+"""Generate deterministic synthetic clusters without reading third-party road data."""
+
+import argparse
+import random
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import func, select
+
+from app.config import settings
+from app.database import SessionLocal
+from app.models import Defect, Report
+from app.schemas import ReportInput
+from app.services.reports import change_status, create_report
+from app.services.validation import parse_bbox
+
+
+def seed(count: int = 400) -> int:
+    if not 300 <= count <= 500:
+        raise ValueError("Demo seed requires 300–500 reports")
+    rng = random.Random(20261028)
+    west, south, east, north = parse_bbox(settings.demo_bbox)
+    now = datetime.now(UTC)
+    clusters = []
+    for i in range(140):
+        # A fictional street-like grid, not a claim about actual roads.
+        lon = west + (east - west) * (0.1 + (i % 14) / 16)
+        lat = south + (north - south) * (0.1 + (i // 14) / 12)
+        clusters.append(
+            {
+                "lon": lon,
+                "lat": lat,
+                "kind": rng.choices(["pothole", "bump", "manhole", "marking"], [5, 2, 2, 1])[0],
+                "road": rng.choices(["local", "main", "arterial"], [5, 3, 2])[0],
+                "severity": rng.randint(1, 5),
+                "age": rng.uniform(15, 89),
+            }
+        )
+    events = []
+    for index in range(count):
+        i = index if index < len(clusters) else int(rng.triangular(0, len(clusters), 0))
+        i = min(i, len(clusters) - 1)
+        cluster = clusters[i]
+        age = cluster["age"] if index < len(clusters) else rng.uniform(0, cluster["age"])
+        data = ReportInput(
+            lon=cluster["lon"] + rng.uniform(-0.000035, 0.000035),
+            lat=cluster["lat"] + rng.uniform(-0.00002, 0.00002),
+            defect_type=cluster["kind"],
+            road_class=cluster["road"],
+            severity=max(1, min(5, cluster["severity"] + rng.choice([-1, 0, 0, 1]))),
+            description=f"[SYNTHETIC] Синтетическое сообщение, демонстрационный участок {i + 1}.",
+        )
+        events.append((now - timedelta(days=age), data))
+    with SessionLocal() as session:
+        # Prevent concurrent seed invocations from filling the same empty database twice.
+        session.execute(select(func.pg_advisory_xact_lock(8240)))
+        if session.scalar(select(func.count()).select_from(Report)):
+            print("Database already contains reports; seed skipped.")
+            return 0
+        for at, data in sorted(events, key=lambda event: event[0]):
+            create_report(session, data, created_at=at)
+        defects = list(session.scalars(select(Defect).order_by(Defect.id)))
+        for defect in defects:
+            target = rng.choices(["new", "confirmed", "in_progress", "fixed"], [4, 3, 2, 1])[0]
+            sequence = ["confirmed", "in_progress", "fixed"]
+            for status in sequence[: sequence.index(target) + 1] if target != "new" else []:
+                change_status(
+                    session,
+                    defect.id,
+                    status,
+                    changed_at=now - timedelta(seconds=3 - sequence.index(status)),
+                )
+        session.commit()
+    print(f"Seeded {count} SYNTHETIC reports in {len(defects)} clusters.")
+    return count
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--count", type=int, default=400)
+    parser.add_argument(
+        "--if-empty",
+        action="store_true",
+        help="Never overwrite existing reports (also the default)",
+    )
+    args = parser.parse_args()
+    if settings.auto_seed or not args.if_empty:
+        seed(args.count)
+
+
+if __name__ == "__main__":
+    main()

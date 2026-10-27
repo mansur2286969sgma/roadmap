@@ -3,7 +3,7 @@ import random
 import pytest
 
 from app.schemas import Weights
-from app.services.planning import optimize, perturbed
+from app.services.planning import optimize, perturbed, sensitivity
 
 
 def item(i, cost, score, status="new"):
@@ -52,3 +52,26 @@ def test_perturb_normalizes_and_keeps_zero():
         perturbed({"severity": 1, "age": 0, "confirmations": 0, "road_class": 0}, "age", 1.2)["age"]
         == 0
     )
+
+
+def test_sensitivity_can_change_selection():
+    weights = Weights().model_dump()
+    a = item(1, 100, 0.4)
+    b = item(2, 100, 0.4075)
+    for candidate, normalized in ((a, [1, 0, 0, 0]), (b, [0.5, 0, 1, 0.05])):
+        candidate["explanation"] = {
+            k: {"normalized": n, "weight": weights[k], "contribution": n * weights[k]}
+            for k, n in zip(weights, normalized, strict=True)
+        }
+    result = sensitivity([a, b], 100, weights, "severity")
+    assert result["baseline"]["selected"][0]["id"] == 2
+    assert result["scenarios"][0]["selection_changed"] is False
+    assert result["scenarios"][1]["added_ids"] == [1]
+    assert result["scenarios"][1]["removed_ids"] == [2]
+
+
+def test_item_is_not_selected_twice_and_ties_are_deterministic():
+    result = optimize([item(1, 5, 0.8)], 10)
+    assert result["spent"] == 5
+    assert len(result["selected"]) == 1
+    assert optimize([item(2, 5, 0.8), item(1, 5, 0.8)], 5)["selected"][0]["id"] == 1
