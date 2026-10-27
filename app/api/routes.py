@@ -11,20 +11,24 @@ from app.database import get_session
 from app.models import AppSetting, Report
 from app.repositories.defects import history, weights
 from app.schemas import (
+    CompareInput,
     DefectDetail,
     DefectOutput,
     DefectType,
+    PlanComparison,
     PlanInput,
     PlanOutput,
     ReportCreated,
     ReportInput,
+    RequiredRepairInput,
+    RequiredRepairOutput,
     SensitivityInput,
     SensitivityOutput,
     Status,
     StatusInput,
     Weights,
 )
-from app.services.planning import optimize, sensitivity
+from app.services.planning import compare_budgets, optimize, require_repair, sensitivity
 from app.services.priority import ranked
 from app.services.reports import change_status, create_report
 from app.services.validation import parse_bbox
@@ -85,16 +89,30 @@ def put_weights(data: Weights, db: DB) -> dict[str, float]:
 
 @router.post("/plan", response_model=PlanOutput)
 def plan(data: PlanInput, db: DB) -> dict:
-    return optimize(ranked(db), data.budget)
+    return optimize(
+        ranked(db, factors=data.weights.model_dump() if data.weights else None), data.budget
+    )
 
 
 @router.post("/plan/sensitivity", response_model=SensitivityOutput)
 def plan_sensitivity(data: SensitivityInput, db: DB) -> dict:
-    factors = weights(db)
+    factors = data.weights.model_dump() if data.weights else weights(db)
     now = datetime.now(UTC)
     return sensitivity(
         ranked(db, now=now, factors=factors), data.budget, factors, data.factor.value
     )
+
+
+@router.post("/plan/compare", response_model=PlanComparison)
+def plan_compare(data: CompareInput, db: DB) -> dict:
+    items = ranked(db, factors=data.weights.model_dump() if data.weights else None)
+    return compare_budgets(items, data.budget, data.comparison_budget)
+
+
+@router.post("/plan/required", response_model=RequiredRepairOutput)
+def plan_required(data: RequiredRepairInput, db: DB) -> dict:
+    items = ranked(db, factors=data.weights.model_dump() if data.weights else None)
+    return require_repair(items, data.budget, data.required_defect_id)
 
 
 @router.get("/stats")

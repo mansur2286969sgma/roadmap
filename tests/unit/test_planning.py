@@ -3,7 +3,7 @@ import random
 import pytest
 
 from app.schemas import Weights
-from app.services.planning import optimize, perturbed, sensitivity
+from app.services.planning import compare_budgets, optimize, perturbed, require_repair, sensitivity
 
 
 def item(i, cost, score, status="new"):
@@ -75,3 +75,61 @@ def test_item_is_not_selected_twice_and_ties_are_deterministic():
     assert result["spent"] == 5
     assert len(result["selected"]) == 1
     assert optimize([item(2, 5, 0.8), item(1, 5, 0.8)], 5)["selected"][0]["id"] == 1
+
+
+def test_budget_comparison_reports_replacements_not_only_additions():
+    items = [item(1, 6, 0.9), item(2, 5, 0.8), item(3, 5, 0.8)]
+    result = compare_budgets(items, 6, 10)
+    assert result["added_ids"] == [2, 3]
+    assert result["removed_ids"] == [1]
+    assert result["priority_delta"] == pytest.approx(0.7)
+    assert result["spent_delta"] == 4
+    assert result["repairs_delta"] == 1
+    reverse = compare_budgets(items, 10, 0)
+    assert reverse["alternative"]["selected"] == []
+    assert reverse["priority_delta"] == pytest.approx(-1.6)
+
+
+def test_required_repair_explains_lost_priority_and_budget():
+    items = [item(1, 6, 0.9), item(2, 5, 0.8), item(3, 5, 0.8)]
+    result = require_repair(items, 10, 1)
+    assert result["added_ids"] == [1]
+    assert result["removed_ids"] == [2, 3]
+    assert result["alternative"]["spent"] == 6
+    assert result["alternative"]["remaining"] == 4
+    assert result["alternative"]["budget"] == 10
+    assert result["priority_delta"] == pytest.approx(-0.7)
+    assert all(r["reason_code"] == "required_repair" for r in result["alternative"]["rejected"])
+    unchanged = require_repair(items, 10, 2)
+    assert unchanged["added_ids"] == unchanged["removed_ids"] == []
+
+
+@pytest.mark.parametrize("status", ["fixed", "in_progress"])
+def test_required_repair_rejects_ineligible_status(status):
+    with pytest.raises(ValueError):
+        require_repair([item(1, 1, 0.5, status)], 10, 1)
+
+
+def test_required_repair_missing_and_too_expensive():
+    with pytest.raises(LookupError):
+        require_repair([], 10, 1)
+    with pytest.raises(ValueError):
+        require_repair([item(1, 11, 0.5)], 10, 1)
+
+
+def test_required_repair_matches_constrained_brute_force():
+    rng = random.Random(11)
+    for _ in range(20):
+        items = [item(i, rng.randint(1, 20), rng.random()) for i in range(7)]
+        budget = rng.randint(items[0]["estimated_cost"], 60)
+        expected = max(
+            sum(d["priority"] for i, d in enumerate(items) if mask & (1 << i))
+            for mask in range(1 << len(items))
+            if mask & 1
+            and sum(d["estimated_cost"] for i, d in enumerate(items) if mask & (1 << i)) <= budget
+        )
+        result = require_repair(items, budget, 0)["alternative"]
+        assert any(d["id"] == 0 for d in result["selected"])
+        assert result["total_priority"] == pytest.approx(expected)
+        assert result["spent"] + result["remaining"] == budget
+        assert len(result["selected"]) + len(result["rejected"]) == len(items)

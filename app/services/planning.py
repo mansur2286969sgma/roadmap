@@ -111,3 +111,59 @@ def sensitivity(items: list[dict], budget: int, weights: dict[str, float], facto
             }
         )
     return {"factor": factor, "baseline": baseline, "scenarios": scenarios}
+
+
+def compare_results(baseline: dict, alternative: dict) -> dict:
+    original = {d["id"] for d in baseline["selected"]}
+    changed = {d["id"] for d in alternative["selected"]}
+    return {
+        "baseline": baseline,
+        "alternative": alternative,
+        "added_ids": sorted(changed - original),
+        "removed_ids": sorted(original - changed),
+        "priority_delta": alternative["total_priority"] - baseline["total_priority"],
+        "spent_delta": alternative["spent"] - baseline["spent"],
+        "repairs_delta": len(changed) - len(original),
+    }
+
+
+def compare_budgets(items: list[dict], budget: int, comparison_budget: int) -> dict:
+    """Compare two exact plans using the same scored input snapshot."""
+    return compare_results(optimize(items, budget), optimize(items, comparison_budget))
+
+
+def require_repair(items: list[dict], budget: int, required_defect_id: int) -> dict:
+    """Reserve one repair's cost, then optimize the remaining budget exactly."""
+    required = next((item for item in items if item["id"] == required_defect_id), None)
+    if required is None:
+        raise LookupError("Дефект не найден")
+    if required["status"] not in {"new", "confirmed"}:
+        raise ValueError("Включить в план можно только новый или подтверждённый дефект")
+    if required["estimated_cost"] > budget:
+        raise ValueError("Стоимость обязательного ремонта превышает бюджет")
+    baseline = optimize(items, budget)
+    if any(d["id"] == required_defect_id for d in baseline["selected"]):
+        alternative = baseline
+    else:
+        alternative = optimize(
+            [d for d in items if d["id"] != required_defect_id],
+            budget - required["estimated_cost"],
+        )
+        alternative["budget"] = budget
+        alternative["selected"] = sorted(
+            [*alternative["selected"], required], key=lambda d: (-d["priority"], d["id"])
+        )
+        alternative["spent"] += required["estimated_cost"]
+        alternative["total_priority"] += required["priority"]
+        # Remaining money is unchanged after accounting for the reserved repair.
+        for rejected in alternative["rejected"]:
+            if (
+                rejected["reason_code"] == "over_budget"
+                and rejected["defect"]["estimated_cost"] <= budget
+            ):
+                rejected["reason_code"] = "required_repair"
+                rejected["reason"] = "Не помещается в остаток бюджета после обязательного ремонта"
+    return {
+        **compare_results(baseline, alternative),
+        "required_defect_id": required_defect_id,
+    }

@@ -82,3 +82,52 @@ def test_invalid_filters(client, query):
 )
 def test_invalid_reports(client, changes):
     assert client.post("/reports", json={**payload(), **changes}).status_code == 422
+
+
+def test_personal_weights_do_not_modify_global_settings(client):
+    severe = client.post(
+        "/reports", json={**payload(), "severity": 5, "road_class": "local"}
+    ).json()
+    arterial = client.post(
+        "/reports", json={**payload(), "lat": 54.88, "severity": 1, "road_class": "arterial"}
+    ).json()
+    original = client.get("/settings/weights").json()
+    severity_weights = {"severity": 1, "confirmations": 0, "road_class": 0, "age": 0}
+    road_weights = {"severity": 0, "confirmations": 0, "road_class": 1, "age": 0}
+    first = client.post("/plan", json={"budget": 150000, "weights": severity_weights}).json()
+    second = client.post("/plan", json={"budget": 150000, "weights": road_weights}).json()
+    assert [d["id"] for d in first["selected"]] == [severe["defect_id"]]
+    assert [d["id"] for d in second["selected"]] == [arterial["defect_id"]]
+    result = client.post("/plan/sensitivity", json={"budget": 150000, "weights": road_weights})
+    assert result.status_code == 200
+    assert result.json()["baseline"]["selected"][0]["id"] == arterial["defect_id"]
+    assert client.get("/settings/weights").json() == original
+
+
+def test_comparison_and_required_repair_endpoints(client):
+    first = client.post("/reports", json=payload()).json()
+    client.post("/reports", json={**payload(), "lat": 54.89, "severity": 2})
+    comparison = client.post("/plan/compare", json={"budget": 0, "comparison_budget": 500000})
+    assert comparison.status_code == 200
+    assert comparison.json()["baseline"]["selected"] == []
+    assert len(comparison.json()["added_ids"]) == 2
+    required = client.post(
+        "/plan/required", json={"budget": 500000, "required_defect_id": first["defect_id"]}
+    )
+    assert required.status_code == 200
+    assert required.json()["priority_delta"] == 0
+    assert (
+        client.post(
+            "/plan/required", json={"budget": 0, "required_defect_id": first["defect_id"]}
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/plan/required", json={"budget": 500000, "required_defect_id": 99999999}
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post("/plan/compare", json={"budget": 0, "comparison_budget": -1}).status_code == 422
+    )

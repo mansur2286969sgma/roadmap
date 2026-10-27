@@ -67,10 +67,19 @@ class Factor(StrEnum):
 
 class PlanInput(StrictModel):
     budget: int = Field(ge=0, le=100_000_000, strict=True)
+    weights: Weights | None = None
 
 
 class SensitivityInput(PlanInput):
     factor: Factor = Factor.severity
+
+
+class CompareInput(PlanInput):
+    comparison_budget: int = Field(ge=0, le=100_000_000, strict=True)
+
+
+class RequiredRepairInput(PlanInput):
+    required_defect_id: int = Field(gt=0, strict=True)
 
 
 class Contribution(BaseModel):
@@ -139,3 +148,17 @@ class SensitivityOutput(BaseModel):
     factor: Factor
     baseline: PlanOutput
     scenarios: list[SensitivityScenario]
+
+
+class PlanComparison(BaseModel):
+    baseline: PlanOutput
+    alternative: PlanOutput
+    added_ids: list[int]
+    removed_ids: list[int]
+    priority_delta: float
+    spent_delta: int
+    repairs_delta: int
+
+
+class RequiredRepairOutput(PlanComparison):
+    required_defect_id: int
