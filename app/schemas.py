@@ -93,3 +93,49 @@ class DefectOutput(BaseModel):
     estimated_cost: int
     priority: float
     explanation: dict[str, Contribution]
+
+
+class ReportCreated(BaseModel):
+    id: int
+    defect_id: int
+
+
+class HistoryOutput(BaseModel):
+    old_status: Status
+    new_status: Status
+    changed_at: datetime
+
+
+class DefectDetail(DefectOutput):
+    status_history: list[HistoryOutput]
+
+
+class RejectedDefect(BaseModel):
+    defect: DefectOutput
+    reason: str
+    reason_code: str
+
+
+class PlanOutput(BaseModel):
+    budget: int
+    spent: int
+    remaining: int
+    total_priority: float
+    selected: list[DefectOutput]
+    rejected: list[RejectedDefect]
+    cost_unit: int
+
+
+class SensitivityScenario(BaseModel):
+    change_percent: int
+    weights: Weights
+    selection_changed: bool
+    added_ids: list[int]
+    removed_ids: list[int]
+    plan: PlanOutput
+
+
+class SensitivityOutput(BaseModel):
+    factor: Factor
+    baseline: PlanOutput
+    scenarios: list[SensitivityScenario]

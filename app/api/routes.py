@@ -11,11 +11,15 @@ from app.database import get_session
 from app.models import AppSetting, Report
 from app.repositories.defects import history, weights
 from app.schemas import (
+    DefectDetail,
     DefectOutput,
     DefectType,
     PlanInput,
+    PlanOutput,
+    ReportCreated,
     ReportInput,
     SensitivityInput,
+    SensitivityOutput,
     Status,
     StatusInput,
     Weights,
@@ -29,7 +33,7 @@ router = APIRouter()
 DB = Annotated[Session, Depends(get_session)]
 
 
-@router.post("/reports", status_code=201)
+@router.post("/reports", status_code=201, response_model=ReportCreated)
 def post_report(data: ReportInput, db: DB) -> dict:
     report = create_report(db, data)
     db.commit()
@@ -51,7 +55,7 @@ def get_defects(
     )
 
 
-@router.get("/defects/{defect_id}")
+@router.get("/defects/{defect_id}", response_model=DefectDetail)
 def get_defect(defect_id: int, db: DB) -> dict:
     defect = next((d for d in ranked(db) if d["id"] == defect_id), None)
     if defect is None:
@@ -59,7 +63,7 @@ def get_defect(defect_id: int, db: DB) -> dict:
     return {**defect, "status_history": history(db, defect_id)}
 
 
-@router.patch("/defects/{defect_id}/status")
+@router.patch("/defects/{defect_id}/status", response_model=DefectDetail)
 def patch_status(defect_id: int, data: StatusInput, db: DB) -> dict:
     change_status(db, defect_id, data.status.value)
     db.commit()
@@ -79,12 +83,12 @@ def put_weights(data: Weights, db: DB) -> dict[str, float]:
     return setting.value
 
 
-@router.post("/plan")
+@router.post("/plan", response_model=PlanOutput)
 def plan(data: PlanInput, db: DB) -> dict:
     return optimize(ranked(db), data.budget)
 
 
-@router.post("/plan/sensitivity")
+@router.post("/plan/sensitivity", response_model=SensitivityOutput)
 def plan_sensitivity(data: SensitivityInput, db: DB) -> dict:
     factors = weights(db)
     now = datetime.now(UTC)

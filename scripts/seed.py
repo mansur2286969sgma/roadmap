@@ -16,15 +16,23 @@ from app.services.validation import parse_bbox
 
 def seed(count: int = 400) -> int:
     if not 300 <= count <= 500:
-        raise ValueError("Demo seed requires 300–500 reports")
+        raise ValueError("Demo seed requires 300-500 reports")
     rng = random.Random(20261028)
     west, south, east, north = parse_bbox(settings.demo_bbox)
     now = datetime.now(UTC)
     clusters = []
-    for i in range(140):
-        # A fictional street-like grid, not a claim about actual roads.
-        lon = west + (east - west) * (0.1 + (i % 14) / 16)
-        lat = south + (north - south) * (0.1 + (i // 14) / 12)
+    for _ in range(140):
+        # Synthetic locations do not claim alignment with actual roads.
+        for _attempt in range(1000):
+            lon = rng.uniform(west + (east - west) * 0.15, east - (east - west) * 0.15)
+            lat = rng.uniform(south + (north - south) * 0.15, north - (north - south) * 0.15)
+            if all(
+                ((lon - c["lon"]) * 64000) ** 2 + ((lat - c["lat"]) * 111000) ** 2 > 60**2
+                for c in clusters
+            ):
+                break
+        else:
+            raise ValueError("Demo bbox is too small to place 140 separated clusters")
         clusters.append(
             {
                 "lon": lon,
