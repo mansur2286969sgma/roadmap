@@ -52,7 +52,7 @@ function showView(name) {
   activeView = name;
   $$(".view").forEach(el=>el.classList.toggle("active",el.id==="view-"+name));
   $$(".nav-item").forEach(el=>{el.classList.toggle("active",el.dataset.view===name);el.setAttribute("aria-current",el.dataset.view===name?"page":"false");});
-  $("#crumb").textContent = {map:"Карта города",report:"Сообщить о дефекте",priorities:"Приоритеты",planner:"Планировщик бюджета"}[name];
+  $("#crumb").textContent = {map:"Карта города",scanner:"ИИ-Сканер дорог",report:"Сообщить о дефекте",priorities:"Приоритеты",planner:"Планировщик бюджета"}[name];
   if (location.hash !== "#"+name) history.replaceState(null,"","#"+name);
   if(changed)window.scrollTo({top:0,behavior:"instant"});
   if (name === "map" && map) requestAnimationFrame(()=>map.invalidateSize());
@@ -370,4 +370,233 @@ document.addEventListener("click",event=>{
     try {const items=readSavedScenarios();items.splice(Number(remove.dataset.deleteScenario),1);persistScenarios(items);$("#scenario-storage-message").textContent="Сценарий удалён из этого браузера.";}catch(error){notice(error.message);}
   }
 });
+
+// === ИИ-Сканер ===
+let selectedScanFile = null;
+const dropzone = $("#dropzone");
+const scannerFile = $("#scanner-file");
+const btnScan = $("#btn-scan");
+const previewBox = $("#preview-box");
+const scannerPreviewImg = $("#scanner-preview-img");
+const scannerStatus = $("#scanner-status");
+const scannerResults = $("#scanner-results");
+const scannerDetectedList = $("#scanner-detected-list");
+const scannerSaveSection = $("#scanner-save-section");
+const btnSaveDetected = $("#btn-save-detected");
+const scanSaveMsg = $("#scan-save-msg");
+
+if (dropzone && scannerFile) {
+  dropzone.addEventListener("click", (e) => {
+    if (e.target.id === "btn-sample-img") return;
+    scannerFile.click();
+  });
+  dropzone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    dropzone.style.borderColor = "#2c7055";
+    dropzone.style.background = "#f0f4ea";
+  });
+  dropzone.addEventListener("dragleave", () => {
+    dropzone.style.borderColor = "#ccd7ba";
+    dropzone.style.background = "#f9faf6";
+  });
+  dropzone.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    dropzone.style.borderColor = "#ccd7ba";
+    dropzone.style.background = "#f9faf6";
+
+    // 1. Если перетащили локальный файл с компьютера
+    if (e.dataTransfer.files && e.dataTransfer.files.length) {
+      handleFileSelect(e.dataTransfer.files[0]);
+      return;
+    }
+
+    // 2. Если перетащили картинку напрямую из браузера / вкладки (HTML / URL)
+    const html = e.dataTransfer.getData("text/html");
+    const uri = e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain");
+
+    let src = "";
+    if (html) {
+      const match = html.match(/src=["'](.*?)["']/);
+      if (match) src = match[1];
+    }
+    if (!src && uri && uri.match(/^https?:\/\/.+/)) {
+      src = uri;
+    }
+
+    if (src) {
+      await loadFromUrl(src);
+    } else {
+      notice("Не удалось получить изображение при перетаскивании. Попробуйте скопировать картинку и нажать Ctrl+V.");
+    }
+  });
+
+  scannerFile.addEventListener("change", () => {
+    if (scannerFile.files.length) handleFileSelect(scannerFile.files[0]);
+  });
+
+  // Кнопка загрузки тестового примера
+  const btnSample = $("#btn-sample-img");
+  if (btnSample) {
+    btnSample.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      // Локальная картинка с ямой прямо с сервера приложения!
+      await loadFromUrl("/static/sample_pothole.jpg");
+    });
+  }
+
+  // Поддержка вставки картинки через Ctrl + V
+  window.addEventListener("paste", async (e) => {
+    if (activeView !== "scanner") return;
+    const items = (e.clipboardData || e.originalEvent.clipboardData).items;
+    for (const item of items) {
+      if (item.kind === "file" && item.type.startsWith("image/")) {
+        const file = item.getAsFile();
+        handleFileSelect(file);
+        notice("Картинка успешно вставлена из буфера!", true);
+        return;
+      }
+    }
+  });
+}
+
+async function loadFromUrl(url) {
+  try {
+    scannerStatus.hidden = false;
+    scannerStatus.textContent = "Загрузка изображения по ссылке...";
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("Не удалось загрузить картинку напрямую");
+    const blob = await res.blob();
+    const file = new File([blob], "internet_image.jpg", { type: blob.type || "image/jpeg" });
+    handleFileSelect(file);
+    scannerStatus.hidden = true;
+  } catch (err) {
+    scannerStatus.hidden = true;
+    notice("Сайт-источник заблокировал прямое скачивание (CORS). Скопируйте картинку через 'Копировать изображение' и нажмите Ctrl+V здесь!");
+  }
+}
+
+function handleFileSelect(file) {
+  if (!file.type.startsWith("image/")) {
+    notice("Пожалуйста, выберите файл изображения (JPG, PNG)");
+    return;
+  }
+  selectedScanFile = file;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    scannerPreviewImg.src = e.target.result;
+    previewBox.hidden = false;
+    btnScan.disabled = false;
+    scannerResults.hidden = true;
+    scanSaveMsg.textContent = "";
+  };
+  reader.readAsDataURL(file);
+}
+
+if (btnScan) {
+  btnScan.addEventListener("click", async () => {
+    if (!selectedScanFile) return;
+    btnScan.disabled = true;
+    scannerStatus.hidden = false;
+    scannerResults.hidden = true;
+    scannerDetectedList.innerHTML = "";
+    scanSaveMsg.textContent = "";
+
+    try {
+      const formData = new FormData();
+      formData.append("file", selectedScanFile);
+
+      const res = await fetch("/detect/preview", {
+        method: "POST",
+        body: formData,
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || "Ошибка распознавания нейросетью");
+      }
+
+      const data = await res.json();
+      scannerStatus.hidden = true;
+      scannerResults.hidden = false;
+
+      if (data.annotated_image) {
+        scannerPreviewImg.src = "data:image/jpeg;base64," + data.annotated_image;
+      }
+
+      if (!data.defects || data.defects.length === 0) {
+        scannerDetectedList.innerHTML = `
+          <div style="padding:15px;background:#edf5e6;border:1px solid #cbdfbe;border-radius:6px;color:#42683c;font-size:11px;">
+            ✓ Дефектов не обнаружено! Дорожное полотно в норме.
+          </div>
+        `;
+        scannerSaveSection.hidden = true;
+      } else {
+        scannerDetectedList.innerHTML = `
+          <div style="margin-bottom:8px;padding:10px 12px;background:#fbede7;border:1px solid #ecc6b7;border-radius:6px;color:#bf6b4c;font-size:11px;font-weight:600;">
+            ⚠ Обнаружено дефектов на снимке: ${data.defects.length}
+          </div>
+        ` + data.defects.map((d, idx) => `
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:12px;border:1px solid var(--line);border-radius:6px;background:#fcfdfa;">
+            <div>
+              <strong style="font-size:12px;color:var(--ink);">#${idx + 1} · ${types[d.defect_type] || d.defect_type}</strong>
+              <small style="display:block;color:var(--muted);font-size:9px;">Уверенность ИИ: ${(d.confidence * 100).toFixed(0)}% · Размер рамки: ${Math.round(d.bbox.width)}×${Math.round(d.bbox.height)} px</small>
+            </div>
+            <div style="text-align:right;">
+              <span class="score-badge ${level(d.severity / 5)}">Опасность: ${d.severity}/5</span>
+            </div>
+          </div>
+        `).join("");
+        scannerSaveSection.hidden = false;
+      }
+    } catch (err) {
+      scannerStatus.hidden = true;
+      notice(err.message);
+    } finally {
+      btnScan.disabled = false;
+    }
+  });
+}
+
+if (btnSaveDetected) {
+  btnSaveDetected.addEventListener("click", async () => {
+    if (!selectedScanFile) return;
+    btnSaveDetected.disabled = true;
+    scanSaveMsg.textContent = "Сохранение дефекта в базу...";
+
+    try {
+      const lat = parseFloat($("#scan-lat").value);
+      const lon = parseFloat($("#scan-lon").value);
+
+      const formData = new FormData();
+      formData.append("file", selectedScanFile);
+      formData.append("lat", lat);
+      formData.append("lon", lon);
+      formData.append("road_class", "local");
+
+      const res = await fetch("/detect", {
+        method: "POST",
+        body: formData,
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || "Не удалось сохранить");
+      }
+
+      scanSaveMsg.textContent = "✓ Дефект успешно внесен в базу и отображается на карте!";
+      scanSaveMsg.style.color = "var(--green)";
+      
+      // Обновляем данные карты и счетчиков
+      setTimeout(() => {
+        loadData();
+      }, 1000);
+    } catch (err) {
+      scanSaveMsg.textContent = "Ошибка: " + err.message;
+      scanSaveMsg.style.color = "var(--red)";
+    } finally {
+      btnSaveDetected.disabled = false;
+    }
+  });
+}
+
 start();

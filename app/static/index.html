@@ -15,12 +15,14 @@
 <symbol id="i-plan" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 7h8M8 12h2m4 0h2m-8 5h2m4 0h2"/></symbol>
 <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5"/></symbol>
 <symbol id="i-pin" viewBox="0 0 24 24"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2"/></symbol>
+<symbol id="i-camera" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></symbol>
 </defs></svg>
 <aside class="sidebar">
 <a class="brand" href="#map" aria-label="Road Priority, карта"><span class="brand-mark"><i></i><i></i><i></i></span><span>road<span class="brand-light">priority</span><small>ДОРОГИ. ДАННЫЕ. РЕШЕНИЯ.</small></span></a>
 <div class="workspace-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
 <nav aria-label="Основная навигация">
 <button class="nav-item active" data-view="map"><svg><use href="#i-map"/></svg><span>Карта города</span><span class="nav-arrow">↗</span></button>
+<button class="nav-item" data-view="scanner"><svg><use href="#i-camera"/></svg><span>ИИ-Сканер дорог</span><span class="count-pill" style="margin-left:auto">AI</span></button>
 <button class="nav-item" data-view="report"><svg><use href="#i-plus"/></svg><span>Сообщить о дефекте</span></button>
 <button class="nav-item" data-view="priorities"><svg><use href="#i-list"/></svg><span>Приоритеты</span><span id="nav-count" class="nav-count">—</span></button>
 <button class="nav-item" data-view="planner"><svg><use href="#i-plan"/></svg><span>Планировщик бюджета</span></button>
@@ -39,6 +41,48 @@
 <div class="map-layout"><article class="card map-card"><div class="card-header"><div><h2>Карта дефектов</h2><span class="muted"><span class="live-dot"></span> Актуальное состояние системы</span></div><span class="map-city"><svg><use href="#i-pin"/></svg>Петропавловск</span></div><div class="map-toolbar"><div class="segmented" id="map-kind-filters"><button class="selected" data-kind="">Все типы</button><button data-kind="pothole">Ямы</button><button data-kind="bump">Кочки</button><button data-kind="manhole">Люки</button><button data-kind="marking">Разметка</button></div><label class="sr-only" for="map-status">Статус на карте</label><select id="map-status"><option value="">Все статусы</option><option value="new">Новые</option><option value="confirmed">Подтверждены</option><option value="in_progress">В работе</option><option value="fixed">Устранены</option></select></div><div class="map-wrap"><div id="map" class="city-map" aria-label="Карта дефектов Петропавловска"></div><div id="tile-warning" class="tile-warning" hidden>Подложка карты недоступна. Проверьте интернет; точки и таблица работают.</div><div class="map-counter"><span class="live-dot"></span><span id="map-count">Загрузка…</span></div></div><div class="map-footer"><span>Приоритет</span><span><i class="dot low"></i>Низкий</span><span><i class="dot medium"></i>Средний</span><span><i class="dot high"></i>Высокий</span><span class="map-hint">Нажмите на точку для объяснения</span></div></article>
 <aside class="insights"><article class="card urgent-card"><div class="card-header"><div><div class="eyebrow">С ЧЕГО НАЧАТЬ</div><h2>В первую очередь</h2></div><span class="outline-icon">↗</span></div><div id="urgent-list" class="urgent-list"><p class="empty">Загружаем приоритеты…</p></div><button class="card-bottom-link" data-go="priorities">Все приоритеты <span>→</span></button></article><article class="budget-teaser"><span class="teaser-tag">ОТ ДАННЫХ К ДЕЙСТВИЮ</span><h2>Бюджет ограничен.<br>Выбор — обоснован.</h2><p>Найдите набор ремонтов с максимальным суммарным приоритетом.</p><button class="button cream" data-go="planner">Спланировать бюджет <svg><use href="#i-arrow"/></svg></button><div class="teaser-grid" aria-hidden="true"></div></article></aside></div>
 <div class="data-footnote"><span class="synthetic-dot"></span><span id="demo-note">Демонстрационные данные синтетические. Они не описывают реальное состояние дорог.</span><span class="footnote-right">Прозрачная формула · Без персональных данных</span></div>
+</section>
+<section class="view" id="view-scanner" aria-labelledby="scanner-heading">
+<div class="page-heading"><div><div class="eyebrow">КОМПЬЮТЕРНОЕ ЗРЕНИЕ / ROBOFLOW</div><h1 id="scanner-heading">ИИ-Сканер дорог<span class="accent-dot">.</span></h1><p>Загрузите фото дороги. Нейросеть мгновенно определит ямы, выбоины или трещины.</p></div></div>
+<div class="report-layout">
+<article class="card">
+<div class="card-header"><h2>01 / Изображение дороги</h2><span class="muted">JPG, PNG, WebP</span></div>
+<div style="padding:22px;display:flex;flex-direction:column;gap:16px;">
+<div id="dropzone" style="border:2px dashed #ccd7ba;border-radius:10px;padding:32px 20px;text-align:center;background:#f9faf6;cursor:pointer;transition:border-color .15s, background .15s;">
+<svg style="width:36px;height:36px;margin-bottom:12px;color:#6b855a;"><use href="#i-camera"/></svg>
+<strong style="display:block;font-size:13px;margin-bottom:6px;">Нажмите, перетащите фото сюда или нажмите Ctrl+V</strong>
+<small style="color:var(--muted);display:block;margin-bottom:12px;">Снимки с диска, из интернета или буфера обмена</small>
+<button id="btn-sample-img" type="button" class="button secondary" style="min-height:30px;padding:5px 12px;font-size:10px;margin-top:5px;">Загрузить пример ямы</button>
+<input type="file" id="scanner-file" accept="image/*" style="display:none">
+</div>
+<div id="preview-box" hidden style="position:relative;border-radius:8px;overflow:hidden;border:1px solid var(--line);">
+<img id="scanner-preview-img" style="display:block;width:100%;height:auto;max-height:360px;object-fit:contain;background:#152820;" alt="Превью дороги">
+</div>
+</div>
+</article>
+<div class="card form-card">
+<h2>02 / Анализ нейросетью</h2>
+<p style="font-size:11px;color:var(--muted);line-height:1.7;">
+Модель детекции дефектов (Roboflow Workflow) анализирует дорожное полотно, вычисляет вероятность и определяет степень разрушения.
+</p>
+<button id="btn-scan" class="button primary full" type="button" disabled style="margin-top:12px;">Запустить анализ ИИ <svg><use href="#i-arrow"/></svg></button>
+<div id="scanner-status" class="loading-inline" hidden>Анализ через Roboflow API...</div>
+<div id="scanner-results" style="margin-top:20px;" hidden>
+<h3 style="margin-bottom:12px;font-size:13px;">Результат распознавания:</h3>
+<div id="scanner-detected-list" style="display:flex;flex-direction:column;gap:10px;"></div>
+<div id="scanner-save-section" style="margin-top:20px;padding-top:18px;border-top:1px solid var(--line);" hidden>
+<h3 style="font-size:12px;margin-bottom:10px;">Сохранить дефект в реестр города?</h3>
+<p style="font-size:10px;color:var(--muted);margin-bottom:12px;">Укажите координаты съемки, чтобы дефект появился на карте:</p>
+<div class="form-row">
+<label>Широта<input id="scan-lat" type="number" step="any" value="54.8733"></label>
+<label>Долгота<input id="scan-lon" type="number" step="any" value="69.1500"></label>
+</div>
+<button id="btn-save-detected" class="button secondary full" type="button">Внести дефект в реестр и на карту ↗</button>
+<p id="scan-save-msg" class="form-result" style="margin-top:10px;"></p>
+</div>
+</div>
+</div>
+</div>
 </section>
 <section class="view" id="view-report" aria-labelledby="report-heading"><div class="page-heading"><div><div class="eyebrow">СДЕЛАТЬ ГОРОД ЛУЧШЕ</div><h1 id="report-heading">Сообщить о дефекте<span class="accent-dot">.</span></h1><p>Отметьте точку на карте. Всё остальное займёт минуту.</p></div></div><div class="report-layout"><article class="card"><div class="card-header"><h2>01 / Где находится дефект?</h2><span class="muted">Нажмите на карту</span></div><div id="report-map" class="report-map"></div><div class="form-map-note">Повторные сообщения одного типа в пределах 15 м объединяются автоматически.</div></article><form id="report-form" class="card form-card"><h2>02 / Что нужно исправить?</h2><div class="form-row"><label>Широта<input id="report-lat" name="lat" type="number" step="any" min="-90" max="90" placeholder="Выберите точку" required></label><label>Долгота<input id="report-lon" name="lon" type="number" step="any" min="-180" max="180" placeholder="На карте слева" required></label></div><label>Тип дефекта<select name="defect_type"><option value="pothole">Яма</option><option value="bump">Кочка</option><option value="manhole">Просевший люк</option><option value="marking">Повреждённая разметка</option></select></label><label>Серьёзность <span id="severity-value" class="inline-value">3 из 5</span><input type="range" name="severity" id="severity" min="1" max="5" value="3"></label><div class="range-labels"><span>Небольшой дефект</span><span>Сильное повреждение</span></div><label>Класс дороги<select name="road_class"><option value="local">Местная — двор, небольшая улица</option><option value="main">Основная — городская улица</option><option value="arterial">Магистральная</option></select></label><label>Короткое описание <span class="muted">необязательно</span><textarea name="description" maxlength="500" rows="3" placeholder="Например: глубокая яма у перекрёстка"></textarea></label><p class="privacy-note">Не указывайте имена, контакты, номера автомобилей и другие персональные данные.</p><button class="button primary full" type="submit">Отправить сообщение <svg><use href="#i-arrow"/></svg></button><p id="report-result" class="form-result" role="status"></p></form></div></section>
 <section class="view" id="view-priorities" aria-labelledby="priorities-heading"><div class="page-heading"><div><div class="eyebrow">ОБЪЯСНИМЫЕ РЕШЕНИЯ</div><h1 id="priorities-heading">Приоритеты ремонта<span class="accent-dot">.</span></h1><p>Каждый балл можно разобрать на факторы. Каждое решение — объяснить.</p></div><button class="button primary" data-go="planner">Перейти к бюджету <svg><use href="#i-arrow"/></svg></button></div><article class="card"><div class="table-toolbar"><h2>Реестр дефектов <span id="table-count" class="count-pill">—</span></h2><div class="table-filters"><label class="sr-only" for="table-kind">Тип дефекта</label><select id="table-kind"><option value="">Все типы</option><option value="pothole">Ямы</option><option value="bump">Кочки</option><option value="manhole">Люки</option><option value="marking">Разметка</option></select><label class="sr-only" for="table-status">Статус дефекта</label><select id="table-status"><option value="">Все статусы</option><option value="new">Новые</option><option value="confirmed">Подтверждены</option><option value="in_progress">В работе</option><option value="fixed">Устранены</option></select></div></div><div class="table-scroll"><table><thead><tr><th>Дефект / расположение</th><th>Приоритет ↓</th><th>Серьёзность</th><th>Сообщений</th><th>Оценка ремонта</th><th>Статус</th><th><span class="sr-only">Подробности</span></th></tr></thead><tbody id="priority-table"></tbody></table></div><div class="table-footer">Сортировка по убыванию приоритета. Стоимость — условная демонстрационная оценка.</div></article></section>

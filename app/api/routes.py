@@ -2,7 +2,7 @@ from collections import Counter
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -22,12 +22,14 @@ from app.schemas import (
     ReportInput,
     RequiredRepairInput,
     RequiredRepairOutput,
+    RoadClass,
     SensitivityInput,
     SensitivityOutput,
     Status,
     StatusInput,
     Weights,
 )
+from app.services.detector import analyze_road_image, detect_defects_from_image
 from app.services.planning import compare_budgets, optimize, require_repair, sensitivity
 from app.services.priority import ranked
 from app.services.reports import change_status, create_report
@@ -129,3 +131,58 @@ def stats(db: DB) -> dict:
             db.scalar(select(Report.id).where(Report.description.like("[SYNTHETIC]%")).limit(1))
         ),
     }
+
+
+@router.post("/detect", status_code=201)
+async def detect_and_report(
+    db: DB,
+    file: UploadFile = File(...),
+    lat: float = Form(...),
+    lon: float = Form(...),
+    road_class: RoadClass = Form(RoadClass.local),
+):
+    """
+    Принимает фото, прогоняет через ИИ и сразу регистрирует найденные ямы в БД
+    """
+    image_bytes = await file.read()
+    detected_items = detect_defects_from_image(image_bytes)
+
+    created_reports = []
+    for item in detected_items:
+        report_data = ReportInput(
+            lat=lat,
+            lon=lon,
+            defect_type=item["defect_type"],
+            severity=item["severity"],
+            road_class=road_class,
+            description=f"Auto-detected by AI (confidence: {item['confidence']:.2f})",
+        )
+        report = create_report(db, report_data)
+        created_reports.append({"id": report.id, "defect_id": report.defect_id})
+
+    db.commit()
+
+    return {
+        "status": "success",
+        "detected_count": len(detected_items),
+        "reports": created_reports,
+    }
+
+
+@router.post("/detect/preview")
+async def detect_preview(
+    file: UploadFile = File(...),
+):
+    """
+    Только детекция дефектов на фото через ИИ без сохранения в базу данных.
+    """
+    image_bytes = await file.read()
+    analysis = analyze_road_image(image_bytes)
+    detected_items = analysis["defects"]
+    return {
+        "status": "success",
+        "detected_count": len(detected_items),
+        "defects": detected_items,
+        "annotated_image": analysis["annotated_image"],
+    }
+
