@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -29,7 +30,9 @@ from app.schemas import (
     StatusInput,
     Weights,
 )
-from app.services.detector import analyze_road_image, detect_defects_from_image
+from app.services.analytics import summarize
+from app.services.detector import DetectorError, analyze_road_image, validate_image
+from app.services.export import defects_csv
 from app.services.planning import compare_budgets, optimize, require_repair, sensitivity
 from app.services.priority import ranked
 from app.services.reports import change_status, create_report
@@ -58,6 +61,20 @@ def get_defects(
         status.value if status else None,
         defect_type.value if defect_type else None,
         parse_bbox(bbox),
+    )
+
+
+@router.get("/defects/export.csv", response_class=Response)
+def export_defects(
+    db: DB,
+    status: Status | None = None,
+    defect_type: DefectType | None = None,
+) -> Response:
+    items = ranked(db, status.value if status else None, defect_type.value if defect_type else None)
+    return Response(
+        defects_csv(items),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="road-priority-defects.csv"'},
     )
 
 
@@ -133,56 +150,59 @@ def stats(db: DB) -> dict:
     }
 
 
+@router.get("/analytics")
+def analytics(db: DB) -> dict:
+    dates = [created.date() for created in db.scalars(select(Report.created_at))]
+    return summarize(ranked(db), dates, today=datetime.now(UTC).date())
+
+
+Upload = Annotated[UploadFile, File(description="Фото дороги: JPG, PNG или WebP до 10 МБ")]
+
+
+async def _analyze(file: UploadFile) -> dict:
+    image_bytes = await file.read()
+    validate_image(file.content_type, image_bytes)
+    try:
+        return analyze_road_image(image_bytes)
+    except DetectorError as error:
+        raise HTTPException(502, str(error)) from error
+
+
 @router.post("/detect", status_code=201)
 async def detect_and_report(
     db: DB,
-    file: UploadFile = File(...),
-    lat: float = Form(...),
-    lon: float = Form(...),
-    road_class: RoadClass = Form(RoadClass.local),
-):
-    """
-    Принимает фото, прогоняет через ИИ и сразу регистрирует найденные ямы в БД
-    """
-    image_bytes = await file.read()
-    detected_items = detect_defects_from_image(image_bytes)
-
-    created_reports = []
-    for item in detected_items:
-        report_data = ReportInput(
-            lat=lat,
-            lon=lon,
-            defect_type=item["defect_type"],
-            severity=item["severity"],
-            road_class=road_class,
-            description=f"Auto-detected by AI (confidence: {item['confidence']:.2f})",
+    file: Upload,
+    lat: Annotated[float, Form(ge=-90, le=90)],
+    lon: Annotated[float, Form(ge=-180, le=180)],
+    road_class: Annotated[RoadClass, Form()] = RoadClass.local,
+) -> dict:
+    """Распознаёт дефекты на фото и сразу регистрирует их как сообщения."""
+    detected = (await _analyze(file))["defects"]
+    created = []
+    for item in detected:
+        report = create_report(
+            db,
+            ReportInput(
+                lat=lat,
+                lon=lon,
+                defect_type=item["defect_type"],
+                severity=item["severity"],
+                road_class=road_class,
+                description=f"Auto-detected by AI (confidence: {item['confidence']:.2f})",
+            ),
         )
-        report = create_report(db, report_data)
-        created_reports.append({"id": report.id, "defect_id": report.defect_id})
-
+        created.append({"id": report.id, "defect_id": report.defect_id})
     db.commit()
-
-    return {
-        "status": "success",
-        "detected_count": len(detected_items),
-        "reports": created_reports,
-    }
+    return {"status": "success", "detected_count": len(detected), "reports": created}
 
 
 @router.post("/detect/preview")
-async def detect_preview(
-    file: UploadFile = File(...),
-):
-    """
-    Только детекция дефектов на фото через ИИ без сохранения в базу данных.
-    """
-    image_bytes = await file.read()
-    analysis = analyze_road_image(image_bytes)
-    detected_items = analysis["defects"]
+async def detect_preview(file: Upload) -> dict:
+    """Только распознавание, без записи в базу."""
+    analysis = await _analyze(file)
     return {
         "status": "success",
-        "detected_count": len(detected_items),
-        "defects": detected_items,
+        "detected_count": len(analysis["defects"]),
+        "defects": analysis["defects"],
         "annotated_image": analysis["annotated_image"],
     }
-

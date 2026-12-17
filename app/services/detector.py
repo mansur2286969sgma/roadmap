@@ -1,3 +1,9 @@
+"""Road defect detection through a Roboflow Workflow.
+
+The HTTP call is isolated in ``analyze_road_image``; parsing and severity
+estimation are pure functions so they can be tested without network access.
+"""
+
 import base64
 import os
 from typing import Any
@@ -9,6 +15,10 @@ from app.schemas import DefectType
 ROBOFLOW_API_KEY = os.getenv("ROBOFLOW_API_KEY", "qtJQlngbQyX9tcWY0j0r")
 WORKSPACE_NAME = os.getenv("ROBOFLOW_WORKSPACE", "mansur2286969sgmas-workspace")
 WORKFLOW_ID = os.getenv("ROBOFLOW_WORKFLOW_ID", "road-hazard-detection-starter-1794400535881")
+TIMEOUT_SECONDS = 45.0
+
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
+ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
 
 CLASS_MAPPING = {
     "pothole": DefectType.pothole,
@@ -24,125 +34,121 @@ CLASS_MAPPING = {
 }
 
 
-def _extract_predictions_recursive(obj: Any) -> list[dict[str, Any]]:
-    """
-    Рекурсивно ищет массив 'predictions' в любом уровне вложенности ответа Roboflow Workflow
-    (включая случай out['predictions']['predictions']).
-    """
+class DetectorError(RuntimeError):
+    """The detection service is unavailable or returned an unusable answer."""
+
+
+def validate_image(content_type: str | None, data: bytes) -> None:
+    """Raise ValueError with a user-facing message for unsupported uploads."""
+    if content_type not in ALLOWED_IMAGE_TYPES:
+        raise ValueError("Поддерживаются только изображения JPG, PNG и WebP")
+    if not data:
+        raise ValueError("Файл изображения пустой")
+    if len(data) > MAX_IMAGE_BYTES:
+        raise ValueError("Изображение больше 10 МБ. Уменьшите размер и попробуйте снова")
+
+
+def estimate_severity(width: float, height: float) -> int:
+    """Map bounding-box area in pixels to a 2–5 severity score."""
+    area = width * height
+    if area > 12_000:
+        return 5
+    if area > 6_000:
+        return 4
+    if area > 3_000:
+        return 3
+    return 2
+
+
+def extract_predictions(obj: Any) -> list[dict[str, Any]]:
+    """Find every prediction dict at any nesting level of a Workflow response."""
     found: list[dict[str, Any]] = []
     if isinstance(obj, dict):
         preds = obj.get("predictions")
         if isinstance(preds, list):
-            for item in preds:
-                if isinstance(item, dict) and ("class" in item or "confidence" in item):
-                    found.append(item)
-        # Продолжаем искать во всех вложенных словарях (даже если ключ называется predictions)
-        for v in obj.values():
-            if isinstance(v, (dict, list)):
-                found.extend(_extract_predictions_recursive(v))
+            found.extend(
+                item
+                for item in preds
+                if isinstance(item, dict) and ("class" in item or "confidence" in item)
+            )
+        for value in obj.values():
+            if isinstance(value, dict | list):
+                found.extend(extract_predictions(value))
     elif isinstance(obj, list):
-        for elem in obj:
-            if isinstance(elem, (dict, list)):
-                found.extend(_extract_predictions_recursive(elem))
+        for element in obj:
+            if isinstance(element, dict | list):
+                found.extend(extract_predictions(element))
     return found
 
 
-def _extract_annotated_image(data: Any) -> str | None:
-    """
-    Извлекает base64 картинку с отрисованными рамками (output_image) из ответа Workflow.
-    """
-    try:
-        outputs = data.get("outputs", [])
-        if outputs and isinstance(outputs, list):
-            out_img = outputs[0].get("output_image")
-            if isinstance(out_img, dict) and out_img.get("value"):
-                return out_img["value"]
-            elif isinstance(out_img, str):
-                return out_img
-    except Exception:
-        pass
+def extract_annotated_image(data: Any) -> str | None:
+    """Return the base64 image with drawn boxes (``output_image``), if present."""
+    if not isinstance(data, dict):
+        return None
+    outputs = data.get("outputs")
+    if not isinstance(outputs, list) or not outputs or not isinstance(outputs[0], dict):
+        return None
+    image = outputs[0].get("output_image")
+    if isinstance(image, dict) and isinstance(image.get("value"), str):
+        return image["value"]
+    if isinstance(image, str):
+        return image
     return None
 
 
-def analyze_road_image(image_bytes: bytes) -> dict[str, Any]:
-    """
-    Отправляет изображение в Roboflow Workflow API и возвращает список дефектов + картинку с рамками.
-    """
-    img_b64 = base64.b64encode(image_bytes).decode("utf-8")
+def parse_response(data: Any) -> dict[str, Any]:
+    """Convert a raw Workflow response into defects + annotated image."""
+    seen: set[str] = set()
+    detected = []
+    for pred in extract_predictions(data):
+        detection_id = pred.get("detection_id")
+        if detection_id:
+            if detection_id in seen:
+                continue
+            seen.add(detection_id)
+        raw_class = str(pred.get("class", "pothole"))
+        width = float(pred.get("width") or 100)
+        height = float(pred.get("height") or 50)
+        detected.append(
+            {
+                "defect_type": CLASS_MAPPING.get(raw_class.lower().strip(), DefectType.pothole),
+                "raw_class": raw_class,
+                "severity": estimate_severity(width, height),
+                "confidence": float(pred.get("confidence", 0.8)),
+                "bbox": {"x": pred.get("x"), "y": pred.get("y"), "width": width, "height": height},
+            }
+        )
+    detected.sort(key=lambda d: (-d["severity"], -d["confidence"]))
+    return {"defects": detected, "annotated_image": extract_annotated_image(data)}
 
-    url = f"https://serverless.roboflow.com/{WORKSPACE_NAME}/workflows/{WORKFLOW_ID}"
-    headers = {
-        "Content-Type": "application/json",
-        "Authorization": f"Bearer {ROBOFLOW_API_KEY}",
-        "x-api-key": ROBOFLOW_API_KEY,
-    }
+
+def analyze_road_image(image_bytes: bytes) -> dict[str, Any]:
+    """Send an image to the Roboflow Workflow API and return parsed defects."""
     payload = {
         "api_key": ROBOFLOW_API_KEY,
         "use_cache": True,
-        "inputs": {
-            "image": {"type": "base64", "value": img_b64}
-        },
+        "inputs": {"image": {"type": "base64", "value": base64.b64encode(image_bytes).decode()}},
     }
-
-    with httpx.Client(timeout=45.0) as client:
-        response = client.post(url, json=payload, headers=headers)
-        if response.status_code == 404:
-            legacy_url = f"https://serverless.roboflow.com/infer/workflows/{WORKSPACE_NAME}/{WORKFLOW_ID}"
-            response = client.post(legacy_url, json=payload, headers=headers)
-
-        response.raise_for_status()
-        data = response.json()
-
-    predictions = _extract_predictions_recursive(data)
-    annotated_b64 = _extract_annotated_image(data)
-
-    # Убираем дубли по detection_id (если есть)
-    seen_ids = set()
-    unique_predictions = []
-    for p in predictions:
-        det_id = p.get("detection_id")
-        if det_id:
-            if det_id in seen_ids:
-                continue
-            seen_ids.add(det_id)
-        unique_predictions.append(p)
-
-    detected = []
-    for pred in unique_predictions:
-        raw_class = str(pred.get("class", "pothole")).lower().strip()
-        confidence = float(pred.get("confidence", 0.8))
-
-        defect_type = CLASS_MAPPING.get(raw_class, DefectType.pothole)
-        # Оцениваем серьёзность от 1 до 5 с учётом размера рамки и уверенности
-        width = float(pred.get("width") or 100)
-        height = float(pred.get("height") or 50)
-        area = width * height
-        if area > 12000:
-            severity = 5
-        elif area > 6000:
-            severity = 4
-        elif area > 3000:
-            severity = 3
-        else:
-            severity = 2
-
-        detected.append({
-            "defect_type": defect_type,
-            "raw_class": pred.get("class", "pothole"),
-            "severity": severity,
-            "confidence": confidence,
-            "bbox": {
-                "x": pred.get("x"),
-                "y": pred.get("y"),
-                "width": width,
-                "height": height,
-            },
-        })
-
-    return {
-        "defects": detected,
-        "annotated_image": annotated_b64,
-    }
+    url = f"https://serverless.roboflow.com/{WORKSPACE_NAME}/workflows/{WORKFLOW_ID}"
+    legacy_url = f"https://serverless.roboflow.com/infer/workflows/{WORKSPACE_NAME}/{WORKFLOW_ID}"
+    headers = {"Authorization": f"Bearer {ROBOFLOW_API_KEY}", "x-api-key": ROBOFLOW_API_KEY}
+    try:
+        with httpx.Client(timeout=TIMEOUT_SECONDS, headers=headers) as client:
+            response = client.post(url, json=payload)
+            if response.status_code == 404:
+                response = client.post(legacy_url, json=payload)
+            response.raise_for_status()
+            data = response.json()
+    except httpx.TimeoutException as error:
+        raise DetectorError(
+            "Сервис распознавания не ответил вовремя. Попробуйте ещё раз"
+        ) from error
+    except httpx.HTTPStatusError as error:
+        code = error.response.status_code
+        raise DetectorError(f"Сервис распознавания вернул ошибку {code}") from error
+    except (httpx.HTTPError, ValueError) as error:
+        raise DetectorError("Сервис распознавания недоступен. Проверьте интернет") from error
+    return parse_response(data)
 
 
 def detect_defects_from_image(image_bytes: bytes) -> list[dict[str, Any]]:

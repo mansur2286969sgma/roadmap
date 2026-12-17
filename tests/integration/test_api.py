@@ -131,3 +131,45 @@ def test_comparison_and_required_repair_endpoints(client):
     assert (
         client.post("/plan/compare", json={"budget": 0, "comparison_budget": -1}).status_code == 422
     )
+
+
+def test_analytics_and_csv_export(client):
+    client.post("/reports", json=payload())
+    analytics = client.get("/analytics").json()
+    assert analytics["defects_count"] >= 1
+    assert analytics["weekly_reports"][-1]["reports"] >= 1
+    export = client.get("/defects/export.csv?defect_type=pothole")
+    assert export.status_code == 200
+    assert export.headers["content-type"].startswith("text/csv")
+    assert "attachment" in export.headers["content-disposition"]
+    assert export.text.splitlines()[0].startswith("\ufeffID;")
+
+
+def test_detect_endpoints_validate_and_report_service_errors(client, monkeypatch):
+    from app.api import routes
+    from app.services.detector import DetectorError
+
+    image = {"file": ("road.jpg", b"jpeg-bytes", "image/jpeg")}
+    assert (
+        client.post("/detect/preview", files={"file": ("a.txt", b"x", "text/plain")}).status_code
+        == 422
+    )
+
+    def unavailable(_):
+        raise DetectorError("Сервис распознавания недоступен")
+
+    monkeypatch.setattr(routes, "analyze_road_image", unavailable)
+    failed = client.post("/detect/preview", files=image)
+    assert failed.status_code == 502
+    assert "недоступен" in failed.json()["detail"]
+
+    found = {"defect_type": "pothole", "severity": 4, "confidence": 0.9, "bbox": {}}
+    monkeypatch.setattr(
+        routes, "analyze_road_image", lambda _: {"defects": [found], "annotated_image": None}
+    )
+    preview = client.post("/detect/preview", files=image).json()
+    assert preview["detected_count"] == 1
+    saved = client.post("/detect", files=image, data={"lat": "54.87", "lon": "69.15"})
+    assert saved.status_code == 201
+    assert len(saved.json()["reports"]) == 1
+    assert client.post("/detect", files=image, data={"lat": "91", "lon": "69"}).status_code == 422
