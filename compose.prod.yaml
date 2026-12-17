@@ -1,0 +1,54 @@
+# Public deployment: PostGIS + app + Caddy with automatic HTTPS.
+# Usage: cp .env.production.example .env  →  edit  →  docker compose -f compose.prod.yaml up -d --build
+name: road-priority-prod
+services:
+  db:
+    build: deploy/db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: road_priority
+      POSTGRES_USER: road
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes:
+      - road_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U road -d road_priority"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://road:${DB_PASSWORD}@db:5432/road_priority
+      AUTO_SEED: ${AUTO_SEED:-true}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?Set ADMIN_TOKEN in .env}
+      DETECT_LIMIT_PER_HOUR: ${DETECT_LIMIT_PER_HOUR:-10}
+      REPORT_LIMIT_PER_HOUR: ${REPORT_LIMIT_PER_HOUR:-60}
+      ROBOFLOW_API_KEY: ${ROBOFLOW_API_KEY:-}
+      ROBOFLOW_WORKSPACE: ${ROBOFLOW_WORKSPACE:-}
+      ROBOFLOW_WORKFLOW_ID: ${ROBOFLOW_WORKFLOW_ID:-}
+      # Only Caddy can reach the app, so trust its X-Forwarded-For for per-IP limits.
+      FORWARDED_ALLOW_IPS: "*"
+    depends_on:
+      db:
+        condition: service_healthy
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+volumes:
+  road_data:
+  caddy_data:
+  caddy_config:

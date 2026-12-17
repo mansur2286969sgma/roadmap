@@ -6,3 +6,7 @@ __pycache__/
 .env
 work/
 .git/
+.github/
+docs/
+*.md
+.env.*

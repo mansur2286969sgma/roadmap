@@ -30,6 +30,7 @@ from app.schemas import (
     StatusInput,
     Weights,
 )
+from app.security import rate_limit, require_admin
 from app.services.analytics import summarize
 from app.services.detector import DetectorError, analyze_road_image, validate_image
 from app.services.export import defects_csv
@@ -40,9 +41,12 @@ from app.services.validation import parse_bbox
 
 router = APIRouter()
 DB = Annotated[Session, Depends(get_session)]
+Admin = Depends(require_admin)
+ReportLimit = Depends(rate_limit("reports", lambda: settings.report_limit_per_hour))
+DetectLimit = Depends(rate_limit("detect", lambda: settings.detect_limit_per_hour))
 
 
-@router.post("/reports", status_code=201, response_model=ReportCreated)
+@router.post("/reports", status_code=201, response_model=ReportCreated, dependencies=[ReportLimit])
 def post_report(data: ReportInput, db: DB) -> dict:
     report = create_report(db, data)
     db.commit()
@@ -86,7 +90,7 @@ def get_defect(defect_id: int, db: DB) -> dict:
     return {**defect, "status_history": history(db, defect_id)}
 
 
-@router.patch("/defects/{defect_id}/status", response_model=DefectDetail)
+@router.patch("/defects/{defect_id}/status", response_model=DefectDetail, dependencies=[Admin])
 def patch_status(defect_id: int, data: StatusInput, db: DB) -> dict:
     change_status(db, defect_id, data.status.value)
     db.commit()
@@ -98,7 +102,7 @@ def get_weights(db: DB) -> dict[str, float]:
     return weights(db)
 
 
-@router.put("/settings/weights", response_model=Weights)
+@router.put("/settings/weights", response_model=Weights, dependencies=[Admin])
 def put_weights(data: Weights, db: DB) -> dict[str, float]:
     setting = db.get(AppSetting, "weights", with_for_update=True)
     setting.value = data.model_dump()
@@ -144,6 +148,7 @@ def stats(db: DB) -> dict:
         "by_status": dict(Counter(d["status"] for d in items)),
         "top_10": [d for d in items if d["status"] in {"new", "confirmed"}][:10],
         "map": {"lat": settings.map_lat, "lon": settings.map_lon, "bbox": settings.demo_bbox},
+        "admin_required": bool(settings.admin_token),
         "synthetic_data_present": bool(
             db.scalar(select(Report.id).where(Report.description.like("[SYNTHETIC]%")).limit(1))
         ),
@@ -168,7 +173,7 @@ async def _analyze(file: UploadFile) -> dict:
         raise HTTPException(502, str(error)) from error
 
 
-@router.post("/detect", status_code=201)
+@router.post("/detect", status_code=201, dependencies=[DetectLimit, ReportLimit])
 async def detect_and_report(
     db: DB,
     file: Upload,
@@ -196,7 +201,7 @@ async def detect_and_report(
     return {"status": "success", "detected_count": len(detected), "reports": created}
 
 
-@router.post("/detect/preview")
+@router.post("/detect/preview", dependencies=[DetectLimit])
 async def detect_preview(file: Upload) -> dict:
     """Только распознавание, без записи в базу."""
     analysis = await _analyze(file)

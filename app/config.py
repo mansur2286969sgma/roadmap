@@ -9,6 +9,10 @@ class Settings(BaseSettings):
     map_lat: float = 54.8733
     map_lon: float = 69.15
     demo_bbox: str = "69.10,54.84,69.22,54.92"
+    # Public demo protection. Empty token and zero limits keep local behaviour unchanged.
+    admin_token: str = ""
+    detect_limit_per_hour: int = 0
+    report_limit_per_hour: int = 0
 
 
 settings = Settings()

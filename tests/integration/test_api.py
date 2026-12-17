@@ -173,3 +173,37 @@ def test_detect_endpoints_validate_and_report_service_errors(client, monkeypatch
     assert saved.status_code == 201
     assert len(saved.json()["reports"]) == 1
     assert client.post("/detect", files=image, data={"lat": "91", "lon": "69"}).status_code == 422
+
+
+def test_admin_token_protects_mutations(client, monkeypatch):
+    from app.config import settings
+
+    defect_id = client.post("/reports", json=payload()).json()["defect_id"]
+    monkeypatch.setattr(settings, "admin_token", "secret-token")
+    assert client.get("/stats").json()["admin_required"] is True
+    path = f"/defects/{defect_id}/status"
+    assert client.patch(path, json={"status": "confirmed"}).status_code == 401
+    wrong = {"X-Admin-Token": "nope"}
+    assert client.patch(path, json={"status": "confirmed"}, headers=wrong).status_code == 401
+    weights = client.get("/settings/weights").json()
+    assert client.put("/settings/weights", json=weights).status_code == 401
+    ok = {"X-Admin-Token": "secret-token"}
+    assert client.patch(path, json={"status": "confirmed"}, headers=ok).status_code == 200
+    assert client.put("/settings/weights", json=weights, headers=ok).status_code == 200
+    assert client.post("/plan", json={"budget": 1000}).status_code == 200
+
+
+def test_rate_limit_returns_429(client, monkeypatch):
+    from app.config import settings
+    from app.security import limiter
+
+    limiter.reset()
+    monkeypatch.setattr(settings, "report_limit_per_hour", 2)
+    try:
+        assert client.post("/reports", json=payload()).status_code == 201
+        assert client.post("/reports", json=payload()).status_code == 201
+        blocked = client.post("/reports", json=payload())
+        assert blocked.status_code == 429
+        assert int(blocked.headers["retry-after"]) > 0
+    finally:
+        limiter.reset()

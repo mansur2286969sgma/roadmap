@@ -12,9 +12,10 @@ import httpx
 
 from app.schemas import DefectType
 
-ROBOFLOW_API_KEY = os.getenv("ROBOFLOW_API_KEY", "qtJQlngbQyX9tcWY0j0r")
-WORKSPACE_NAME = os.getenv("ROBOFLOW_WORKSPACE", "mansur2286969sgmas-workspace")
-WORKFLOW_ID = os.getenv("ROBOFLOW_WORKFLOW_ID", "road-hazard-detection-starter-1794400535881")
+# ``or`` keeps the defaults when Compose passes an empty variable.
+ROBOFLOW_API_KEY = os.getenv("ROBOFLOW_API_KEY") or "qtJQlngbQyX9tcWY0j0r"
+WORKSPACE_NAME = os.getenv("ROBOFLOW_WORKSPACE") or "mansur2286969sgmas-workspace"
+WORKFLOW_ID = os.getenv("ROBOFLOW_WORKFLOW_ID") or "road-hazard-detection-starter-1794400535881"
 TIMEOUT_SECONDS = 45.0
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024

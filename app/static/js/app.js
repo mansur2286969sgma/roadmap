@@ -62,6 +62,15 @@ let mapKind = "",
   dataVersion = 0,
   weightsDirty = false,
   activeView = "map";
+let adminRequired = false;
+const ADMIN_TOKEN_KEY = "road-priority.admin-token";
+function adminToken() {
+  try {
+    return localStorage.getItem(ADMIN_TOKEN_KEY) || "";
+  } catch {
+    return "";
+  }
+}
 let mapLayer = "points",
   heatLayer = null,
   analyticsData = null,
@@ -80,7 +89,11 @@ async function api(path, options = {}) {
   try {
     response = await fetch(path, {
       ...options,
-      headers: { "Content-Type": "application/json", ...options.headers },
+      headers: {
+        "Content-Type": "application/json",
+        ...(adminToken() ? { "X-Admin-Token": adminToken() } : {}),
+        ...options.headers,
+      },
     });
   } catch {
     throw new Error("Нет связи с сервером. Проверьте, запущен ли Docker, и обновите страницу.");
@@ -88,13 +101,15 @@ async function api(path, options = {}) {
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detail = body.detail;
-    throw new Error(
+    const error = new Error(
       typeof detail === "string"
         ? detail
         : Array.isArray(detail)
           ? "Проверьте введённые значения. Координаты, серьёзность и бюджет должны быть в допустимых пределах."
           : "Не удалось выполнить запрос. Попробуйте ещё раз.",
     );
+    error.status = response.status;
+    throw error;
   }
   return body;
 }
@@ -296,6 +311,7 @@ function drawTable() {
 async function refresh() {
   const [stats, items] = await Promise.all([api("/stats"), api("/defects")]);
   defects = items;
+  adminRequired = Boolean(stats.admin_required);
   $("#stat-reports").textContent = number.format(stats.reports_count);
   $("#stat-defects").textContent = number.format(stats.defects_count);
   $("#stat-high").textContent = defects.filter(
@@ -353,16 +369,23 @@ async function openDefect(id) {
       )
       .join(
         "",
-      )}<p class="detail-caption">${snapshot ? `Сценарий: ${escapeHtml(scenarioName)}. ` : "Общие веса. "}Вклад = нормализованный фактор × вес. Сумма вкладов: ${score(d.priority)} из 1.<br>Первое сообщение: ${new Date(d.first_reported_at).toLocaleDateString("ru-RU")}. Стоимость демонстрационная.</p>${nextStatus[d.status] ? `<form class="detail-status-form" id="status-form"><label>Следующий статус<select name="status"><option value="${nextStatus[d.status]}">${statuses[nextStatus[d.status]]}</option></select></label><button type="submit" class="button primary">Обновить</button></form>` : '<p class="detail-caption">Дефект устранён. Новое сообщение создаст новый дефект.</p>'}<ul class="history-list">${d.status_history.map((h) => `<li>${new Date(h.changed_at).toLocaleString("ru-RU")} · ${statuses[h.old_status]} → ${statuses[h.new_status]}</li>`).join("")}</ul>`;
+      )}<p class="detail-caption">${snapshot ? `Сценарий: ${escapeHtml(scenarioName)}. ` : "Общие веса. "}Вклад = нормализованный фактор × вес. Сумма вкладов: ${score(d.priority)} из 1.<br>Первое сообщение: ${new Date(d.first_reported_at).toLocaleDateString("ru-RU")}. Стоимость демонстрационная.</p>${nextStatus[d.status] && adminRequired && !adminToken() ? '<p class="detail-caption admin-note">🔒 Демо-версия: смена статуса доступна администратору.</p>' : ""}${nextStatus[d.status] ? `<form class="detail-status-form" id="status-form"><label>Следующий статус<select name="status"><option value="${nextStatus[d.status]}">${statuses[nextStatus[d.status]]}</option></select></label><button type="submit" class="button primary">Обновить</button></form>` : '<p class="detail-caption">Дефект устранён. Новое сообщение создаст новый дефект.</p>'}<ul class="history-list">${d.status_history.map((h) => `<li>${new Date(h.changed_at).toLocaleString("ru-RU")} · ${statuses[h.old_status]} → ${statuses[h.new_status]}</li>`).join("")}</ul>`;
     const form = $("#status-form");
     if (form)
       form.addEventListener("submit", (event) => {
         event.preventDefault();
         busy(form, async () => {
-          await api(`/defects/${id}/status`, {
-            method: "PATCH",
-            body: JSON.stringify({ status: form.elements.status.value }),
-          });
+          const request = () =>
+            api(`/defects/${id}/status`, {
+              method: "PATCH",
+              body: JSON.stringify({ status: form.elements.status.value }),
+            });
+          try {
+            await request();
+          } catch (error) {
+            if (error.status !== 401 || !askAdminToken()) throw error;
+            await request();
+          }
           invalidatePlan();
           await refresh();
           await openDefect(id);
@@ -371,6 +394,17 @@ async function openDefect(id) {
   } catch (error) {
     body.innerHTML = `<p class="error-text">${escapeHtml(error.message)}</p>`;
   }
+}
+function askAdminToken() {
+  const token = prompt("Статусы в демо-версии меняет администратор. Введите токен:");
+  if (!token) return false;
+  try {
+    localStorage.setItem(ADMIN_TOKEN_KEY, token.trim());
+  } catch {
+    notice("Браузер не разрешил сохранить токен.");
+    return false;
+  }
+  return true;
 }
 function invalidatePlan() {
   dataVersion++;
