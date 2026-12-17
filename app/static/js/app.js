@@ -62,6 +62,18 @@ let mapKind = "",
   dataVersion = 0,
   weightsDirty = false,
   activeView = "map";
+let mapLayer = "points",
+  heatLayer = null,
+  analyticsData = null,
+  tableSort = { key: "priority", direction: -1 };
+const VIEW_TITLES = {
+  map: "Карта города",
+  scanner: "ИИ-Сканер дорог",
+  report: "Сообщить о дефекте",
+  priorities: "Приоритеты",
+  planner: "Планировщик бюджета",
+  analytics: "Аналитика",
+};
 
 async function api(path, options = {}) {
   let response;
@@ -116,17 +128,14 @@ function showView(name) {
     el.classList.toggle("active", el.dataset.view === name);
     el.setAttribute("aria-current", el.dataset.view === name ? "page" : "false");
   });
-  $("#crumb").textContent = {
-    map: "Карта города",
-    scanner: "ИИ-Сканер дорог",
-    report: "Сообщить о дефекте",
-    priorities: "Приоритеты",
-    planner: "Планировщик бюджета",
-  }[name];
+  $("#crumb").textContent = VIEW_TITLES[name];
+  document.title = `${VIEW_TITLES[name]} — Road Priority`;
   if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
   if (changed) window.scrollTo({ top: 0, behavior: "instant" });
   if (name === "map" && map) requestAnimationFrame(() => map.invalidateSize());
   if (name === "report") initReportMap();
+  if (name === "scanner") initScanMap();
+  if (name === "analytics") loadAnalytics();
 }
 function initMap(config) {
   if (!window.L) {
@@ -190,10 +199,14 @@ function drawMap() {
     ? `${visible.length} на карте · ${planIds.size} в плане`
     : `${number.format(visible.length)} дефектов на карте`;
   $(".map-card .map-footer").innerHTML = planIds
-    ? '<span>План ремонтов</span><span><i class="dot low"></i>Выбранные</span><span><i class="dot" style="background:#9ea898"></i>Остальные</span><span class="map-hint">Нажмите на точку для объяснения</span>'
-    : '<span>Приоритет</span><span><i class="dot low"></i>Низкий</span><span><i class="dot medium"></i>Средний</span><span><i class="dot high"></i>Высокий</span><span class="map-hint">Нажмите на точку для объяснения</span>';
+    ? '<span>План ремонтов</span><span><i class="dot low"></i>Выбранные</span><span><i class="dot muted-dot"></i>Остальные</span><span class="map-hint">Нажмите на точку для объяснения</span>'
+    : mapLayer === "heat"
+      ? '<span>Плотность</span><span class="heat-legend" aria-hidden="true"></span><span>от низкой к высокой, с учётом приоритета</span><span class="map-hint">Открытые дефекты</span>'
+      : '<span>Приоритет</span><span><i class="dot low"></i>Низкий</span><span><i class="dot medium"></i>Средний</span><span><i class="dot high"></i>Высокий</span><span class="map-hint">Нажмите на точку для объяснения</span>';
   if (!markerLayer) return;
   markerLayer.clearLayers();
+  drawHeat(visible);
+  if (mapLayer === "heat" && !planIds) return;
   const overrides = new Map(
     mapPlan
       ? [...mapPlan.selected, ...mapPlan.rejected.map((r) => r.defect)].map((d) => [d.id, d])
@@ -240,18 +253,42 @@ function drawMap() {
     });
 }
 
+function tableRows() {
+  const kind = $("#table-kind").value,
+    status = $("#table-status").value;
+  const query = $("#table-search").value.trim().replace(/^#/, "");
+  const { key, direction } = tableSort;
+  return defects
+    .filter(
+      (d) =>
+        (!kind || d.defect_type === kind) &&
+        (!status || d.status === status) &&
+        (!query || String(d.id).startsWith(query)),
+    )
+    .sort((a, b) => direction * (a[key] - b[key]) || b.priority - a.priority || a.id - b.id);
+}
 function drawTable() {
-  const visible = defects.filter(
-    (d) =>
-      (!$("#table-kind").value || d.defect_type === $("#table-kind").value) &&
-      (!$("#table-status").value || d.status === $("#table-status").value),
-  );
+  const visible = tableRows();
   $("#table-count").textContent = visible.length;
+  $$("[data-sort]").forEach((button) => {
+    const active = button.dataset.sort === tableSort.key;
+    button
+      .closest("th")
+      .setAttribute(
+        "aria-sort",
+        active ? (tableSort.direction < 0 ? "descending" : "ascending") : "none",
+      );
+    button.dataset.direction = active ? (tableSort.direction < 0 ? "↓" : "↑") : "";
+  });
+  const params = new URLSearchParams();
+  if ($("#table-kind").value) params.set("defect_type", $("#table-kind").value);
+  if ($("#table-status").value) params.set("status", $("#table-status").value);
+  $("#export-csv").href = `/defects/export.csv${params.size ? "?" + params : ""}`;
   $("#priority-table").innerHTML = visible.length
     ? visible
         .map(
           (d) =>
-            `<tr><td><strong>${types[d.defect_type]} <span class="muted">#${d.id}</span></strong><small>${locationText(d)} · ${roads[d.road_class]}</small></td><td>${badge(d)}</td><td><span class="severity-dots" aria-label="${d.max_severity} из 5">${"●".repeat(d.max_severity)}<span style="color:#e0e6d9">${"●".repeat(5 - d.max_severity)}</span></span></td><td>${d.confirmations_count}</td><td>${money(d.estimated_cost)}</td><td><span class="status-badge ${d.status}">${statuses[d.status]}</span></td><td><button class="row-detail" data-defect="${d.id}" aria-label="Открыть дефект ${d.id}">↗</button></td></tr>`,
+            `<tr><td><strong>${types[d.defect_type]} <span class="muted">#${d.id}</span></strong><small>${locationText(d)} · ${roads[d.road_class]}</small></td><td>${badge(d)}</td><td><span class="severity-dots" aria-label="${d.max_severity} из 5">${"●".repeat(d.max_severity)}<span class="severity-rest">${"●".repeat(5 - d.max_severity)}</span></span></td><td>${d.confirmations_count}</td><td>${money(d.estimated_cost)}</td><td><span class="status-badge ${d.status}">${statuses[d.status]}</span></td><td><button class="row-detail" data-defect="${d.id}" aria-label="Открыть дефект ${d.id}">↗</button></td></tr>`,
         )
         .join("")
     : '<tr><td colspan="7" class="empty">По выбранным фильтрам дефектов нет.</td></tr>';
@@ -286,6 +323,8 @@ async function refresh() {
   drawTable();
   updateRequiredOptions();
   if (activeView === "report") initReportMap();
+  analyticsData = null;
+  if (activeView === "analytics") loadAnalytics();
 }
 async function openDefect(id) {
   const dialog = $("#defect-dialog"),
@@ -352,7 +391,7 @@ function renderPlan(plan) {
   const target = $("#plan-result");
   target.hidden = false;
   const usage = plan.budget ? (plan.spent / plan.budget) * 100 : 0;
-  target.innerHTML = `<div class="plan-metrics"><div class="plan-metric">Ремонтов в плане<strong>${plan.selected.length}</strong></div><div class="plan-metric">Расходы<strong>${money(plan.spent)}</strong></div><div class="plan-metric">Суммарный приоритет<strong>${score(plan.total_priority)}</strong></div></div><article class="card"><div class="plan-summary"><div><h2>Рекомендуемый план</h2><small class="plan-scenario-label">${escapeHtml(scenarioName)} · остаток ${money(plan.remaining)}</small></div>${plan.selected.length ? '<button class="button secondary compact-button" data-map-plan="main">Показать на карте ↗</button>' : ""}</div><div class="budget-progress" aria-label="Использовано ${Math.round(usage)}% бюджета"><div style="width:${usage}%"></div></div>${plan.selected.length ? renderRepairList(plan.selected) : '<p class="empty">При этом бюджете нет подходящих ремонтов.</p>'}<details class="rejected-details"><summary>Почему остальные не вошли? <span class="count-pill">${plan.rejected.length}</span></summary>${plan.rejected.map((r) => `<div class="rejected-row"><span><button class="defect-text-button" data-defect="${r.defect.id}">${types[r.defect.defect_type]} #${r.defect.id}</button><small>${money(r.defect.estimated_cost)}</small></span><span>${escapeHtml(r.reason)}${["new", "confirmed"].includes(r.defect.status) && r.defect.estimated_cost <= plan.budget ? `<button class="required-link" data-choose-required="${r.defect.id}">А если включить? →</button>` : ""}</span></div>`).join("")}</details></article>`;
+  target.innerHTML = `<div class="plan-metrics"><div class="plan-metric">Ремонтов в плане<strong>${plan.selected.length}</strong></div><div class="plan-metric">Расходы<strong>${money(plan.spent)}</strong></div><div class="plan-metric">Суммарный приоритет<strong>${score(plan.total_priority)}</strong></div></div><article class="card"><div class="plan-summary"><div><h2>Рекомендуемый план</h2><small class="plan-scenario-label">${escapeHtml(scenarioName)} · остаток ${money(plan.remaining)}</small></div>${plan.selected.length ? '<div class="plan-actions"><button class="button secondary compact-button" data-plan-csv="main"><svg><use href="#i-download"/></svg>CSV</button><button class="button secondary compact-button" data-map-plan="main">Показать на карте ↗</button></div>' : ""}</div><div class="budget-progress" aria-label="Использовано ${Math.round(usage)}% бюджета"><div style="width:${usage}%"></div></div>${plan.selected.length ? renderRepairList(plan.selected) : '<p class="empty">При этом бюджете нет подходящих ремонтов.</p>'}<details class="rejected-details"><summary>Почему остальные не вошли? <span class="count-pill">${plan.rejected.length}</span></summary>${plan.rejected.map((r) => `<div class="rejected-row"><span><button class="defect-text-button" data-defect="${r.defect.id}">${types[r.defect.defect_type]} #${r.defect.id}</button><small>${money(r.defect.estimated_cost)}</small></span><span>${escapeHtml(r.reason)}${["new", "confirmed"].includes(r.defect.status) && r.defect.estimated_cost <= plan.budget ? `<button class="required-link" data-choose-required="${r.defect.id}">А если включить? →</button>` : ""}</span></div>`).join("")}</details></article>`;
 }
 
 function renderRepairList(selected) {
@@ -440,6 +479,7 @@ $("#defect-dialog").addEventListener("click", (event) => {
 $("#map-status").addEventListener("change", drawMap);
 $("#table-kind").addEventListener("change", drawTable);
 $("#table-status").addEventListener("change", drawTable);
+$("#table-search").addEventListener("input", drawTable);
 $("#severity").addEventListener("input", (event) => {
   $("#severity-value").textContent = event.target.value + " из 5";
 });
@@ -845,242 +885,451 @@ document.addEventListener("click", (event) => {
   }
 });
 
+// === Вид карты: точки или тепловая карта ===
+function drawHeat(visible) {
+  if (!map || !L.heatLayer) return;
+  const show = mapLayer === "heat" && !mapPlan;
+  if (!show) {
+    if (heatLayer) heatLayer.remove();
+    return;
+  }
+  const points = visible
+    .filter((d) => d.status === "new" || d.status === "confirmed")
+    .map((d) => [d.lat, d.lon, 0.35 + d.priority * 0.65]);
+  if (!heatLayer) {
+    heatLayer = L.heatLayer(points, {
+      radius: 30,
+      blur: 24,
+      maxZoom: 16,
+      minOpacity: 0.25,
+      gradient: { 0.25: "#52866a", 0.55: "#d6a052", 0.85: "#ca6651", 1: "#9e3b2c" },
+    });
+  } else heatLayer.setLatLngs(points);
+  if (!map.hasLayer(heatLayer)) heatLayer.addTo(map);
+}
+function setMapLayer(layer) {
+  mapLayer = layer;
+  $$("[data-layer]").forEach((button) => {
+    const active = button.dataset.layer === layer;
+    button.classList.toggle("selected", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+  drawMap();
+}
+
+// === Тема оформления ===
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  $("#theme-toggle").setAttribute("aria-pressed", String(theme === "dark"));
+  $('meta[name="theme-color"]').content = theme === "dark" ? "#0d1714" : "#12251f";
+}
+$("#theme-toggle").addEventListener("click", () => {
+  const theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  applyTheme(theme);
+  try {
+    localStorage.setItem("road-priority.theme", theme);
+  } catch {
+    // Тема будет действовать до перезагрузки страницы.
+  }
+});
+applyTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+
+// === Экспорт плана в CSV ===
+function downloadCsv(filename, header, rows) {
+  const escape = (value) => {
+    const text = String(value);
+    return /[";\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  const body = [header, ...rows].map((row) => row.map(escape).join(";")).join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\ufeff" + body], { type: "text/csv;charset=utf-8" }));
+  const link = Object.assign(document.createElement("a"), { href: url, download: filename });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function exportPlan(key) {
+  const entry = planViews.get(key);
+  if (!entry) return;
+  const comma = (n, digits) => n.toFixed(digits).replace(".", ",");
+  downloadCsv(
+    `road-priority-plan-${entry.plan.budget}.csv`,
+    ["№", "ID", "Тип", "Приоритет", "Стоимость, ₸", "Класс дороги", "Широта", "Долгота"],
+    entry.plan.selected.map((d, i) => [
+      i + 1,
+      d.id,
+      types[d.defect_type],
+      comma(d.priority, 4),
+      d.estimated_cost,
+      roads[d.road_class],
+      comma(d.lat, 6),
+      comma(d.lon, 6),
+    ]),
+  );
+}
+
+// === Аналитика ===
+const tooltip = Object.assign(document.createElement("div"), {
+  className: "chart-tooltip",
+  role: "tooltip",
+  hidden: true,
+});
+document.body.append(tooltip);
+document.addEventListener("pointerover", (event) => {
+  const target = event.target.closest("[data-tip]");
+  if (!target) {
+    tooltip.hidden = true;
+    return;
+  }
+  tooltip.innerHTML = target.dataset.tip;
+  tooltip.hidden = false;
+  const box = target.getBoundingClientRect();
+  const left = Math.min(
+    window.innerWidth - tooltip.offsetWidth - 8,
+    Math.max(8, box.left + box.width / 2 - tooltip.offsetWidth / 2),
+  );
+  tooltip.style.left = `${left + window.scrollX}px`;
+  tooltip.style.top = `${box.top + window.scrollY - tooltip.offsetHeight - 8}px`;
+});
+const percent = (n) => `${Math.round(n * 100)}%`;
+const shortDate = (iso) =>
+  new Date(iso + "T00:00:00").toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
+
+async function loadAnalytics() {
+  if (analyticsData) return renderAnalytics(analyticsData);
+  try {
+    analyticsData = await api("/analytics");
+    renderAnalytics(analyticsData);
+  } catch (error) {
+    $("#analytics-kpis").innerHTML = `<p class="error-text">${escapeHtml(error.message)}</p>`;
+  }
+}
+function kpi(label, value, caption, tone = "") {
+  return `<article class="stat-card"><span>${label}</span><strong class="${tone}">${value}</strong><small>${caption}</small></article>`;
+}
+function columnChart(items, { label, value, tip, color = () => "", axis }) {
+  const max = Math.max(1, ...items.map(value));
+  const bars = items
+    .map((item) => {
+      const v = value(item);
+      return `<div class="column" data-tip="${tip(item)}" aria-label="${label(item)}: ${v}"><span class="column-value">${v || ""}</span><span class="column-bar ${color(item)}" style="height:${(v / max) * 100}%"></span></div>`;
+    })
+    .join("");
+  return `<div class="column-chart" role="img">${bars}</div><div class="column-axis">${axis}</div>`;
+}
+function barList(rows) {
+  const max = Math.max(1, ...rows.map((r) => r.value));
+  return `<div class="bar-list">${rows
+    .map(
+      (r) =>
+        `<div class="bar-row" data-tip="${r.tip}"><div class="bar-label"><span>${r.label}</span><strong>${r.valueText ?? number.format(r.value)}</strong></div><div class="bar-track"><span class="${r.tone || ""}" style="width:${(r.value / max) * 100}%"></span></div>${r.note ? `<small>${r.note}</small>` : ""}</div>`,
+    )
+    .join("")}</div>`;
+}
+function renderAnalytics(a) {
+  $("#analytics-kpis").innerHTML = [
+    kpi(
+      "Открытых дефектов",
+      number.format(a.open_count),
+      `из ${number.format(a.defects_count)} в реестре`,
+    ),
+    kpi("Стоимость очереди", money(a.backlog_cost), "Оценка ремонта всех открытых", "orange-text"),
+    kpi(
+      "Средний приоритет",
+      score(a.avg_open_priority),
+      `Высокий у ${a.by_level.high} из ${a.open_count} открытых`,
+    ),
+    kpi("Устранено", percent(a.fixed_share), `${a.fixed_count} дефектов закрыто`, "green-text"),
+  ].join("");
+
+  const weeks = a.weekly_reports;
+  const total = weeks.reduce((sum, w) => sum + w.reports, 0);
+  $("#weekly-total").textContent = `${number.format(total)} за 12 недель`;
+  $("#chart-weekly").innerHTML = columnChart(weeks, {
+    label: (w) => `Неделя с ${shortDate(w.week_start)}`,
+    value: (w) => w.reports,
+    tip: (w) => `<strong>${w.reports}</strong> сообщ.<br>неделя с ${shortDate(w.week_start)}`,
+    axis: `<span>${shortDate(weeks[0].week_start)}</span><span>${shortDate(weeks.at(-1).week_start)}</span>`,
+  });
+
+  $("#chart-histogram").innerHTML =
+    columnChart(a.priority_histogram, {
+      label: (b) => `Приоритет ${score(b.from)}–${score(b.to)}`,
+      value: (b) => b.count,
+      tip: (b) =>
+        `<strong>${b.count}</strong> дефектов<br>приоритет ${score(b.from)}–${score(b.to)}`,
+      color: (b) => level(b.from + 0.001),
+      axis: "<span>0</span><span>0,5</span><span>1</span>",
+    }) +
+    `<div class="chart-legend"><span><i class="dot low"></i>Низкий · ${a.by_level.low}</span><span><i class="dot medium"></i>Средний · ${a.by_level.medium}</span><span><i class="dot high"></i>Высокий · ${a.by_level.high}</span></div>`;
+
+  $("#chart-types").innerHTML = barList(
+    Object.entries(a.by_type)
+      .sort((x, y) => y[1].open - x[1].open)
+      .map(([key, t]) => ({
+        label: types[key],
+        value: t.open,
+        note: `Открыто ${t.open} из ${t.total} · ремонт ${money(t.backlog_cost)}`,
+        tip: `<strong>${types[key]}</strong><br>${t.open} открыто · ${money(t.backlog_cost)}`,
+      })),
+  );
+  $("#chart-status").innerHTML = barList(
+    Object.entries(a.by_status).map(([key, count]) => ({
+      label: `<span class="status-badge ${key}">${statuses[key]}</span>`,
+      value: count,
+      tone: key === "fixed" ? "bar-muted" : "",
+      tip: `<strong>${statuses[key]}</strong><br>${count} дефектов`,
+    })),
+  );
+  $("#chart-roads").innerHTML = barList(
+    Object.entries(a.by_road_class).map(([key, r]) => ({
+      label: roads[key],
+      value: r.open,
+      note: `Средний приоритет ${score(r.avg_priority)}`,
+      tip: `<strong>${roads[key]}</strong><br>${r.open} открыто · средний балл ${score(r.avg_priority)}`,
+    })),
+  );
+}
+
 // === ИИ-Сканер ===
-let selectedScanFile = null;
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+const SCAN_TYPES = ["image/jpeg", "image/png", "image/webp"];
+let selectedScanFile = null,
+  scanDefects = [],
+  scanMap = null,
+  scanMarker = null,
+  previewUrl = null;
 const dropzone = $("#dropzone");
 const scannerFile = $("#scanner-file");
-const btnScan = $("#btn-scan");
-const previewBox = $("#preview-box");
-const scannerPreviewImg = $("#scanner-preview-img");
-const scannerStatus = $("#scanner-status");
-const scannerResults = $("#scanner-results");
-const scannerDetectedList = $("#scanner-detected-list");
-const scannerSaveSection = $("#scanner-save-section");
-const btnSaveDetected = $("#btn-save-detected");
-const scanSaveMsg = $("#scan-save-msg");
 
-if (dropzone && scannerFile) {
-  dropzone.addEventListener("click", (e) => {
-    if (e.target.id === "btn-sample-img") return;
-    scannerFile.click();
-  });
-  dropzone.addEventListener("dragover", (e) => {
-    e.preventDefault();
-    dropzone.style.borderColor = "#2c7055";
-    dropzone.style.background = "#f0f4ea";
-  });
-  dropzone.addEventListener("dragleave", () => {
-    dropzone.style.borderColor = "#ccd7ba";
-    dropzone.style.background = "#f9faf6";
-  });
-  dropzone.addEventListener("drop", async (e) => {
-    e.preventDefault();
-    dropzone.style.borderColor = "#ccd7ba";
-    dropzone.style.background = "#f9faf6";
-
-    // 1. Если перетащили локальный файл с компьютера
-    if (e.dataTransfer.files && e.dataTransfer.files.length) {
-      handleFileSelect(e.dataTransfer.files[0]);
-      return;
-    }
-
-    // 2. Если перетащили картинку напрямую из браузера / вкладки (HTML / URL)
-    const html = e.dataTransfer.getData("text/html");
-    const uri = e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain");
-
-    let src = "";
-    if (html) {
-      const match = html.match(/src=["'](.*?)["']/);
-      if (match) src = match[1];
-    }
-    if (!src && uri && uri.match(/^https?:\/\/.+/)) {
-      src = uri;
-    }
-
-    if (src) {
-      await loadFromUrl(src);
-    } else {
-      notice(
-        "Не удалось получить изображение при перетаскивании. Попробуйте скопировать картинку и нажать Ctrl+V.",
-      );
-    }
-  });
-
-  scannerFile.addEventListener("change", () => {
-    if (scannerFile.files.length) handleFileSelect(scannerFile.files[0]);
-  });
-
-  // Кнопка загрузки тестового примера
-  const btnSample = $("#btn-sample-img");
-  if (btnSample) {
-    btnSample.addEventListener("click", async (e) => {
-      e.stopPropagation();
-      // Локальная картинка с ямой прямо с сервера приложения!
-      await loadFromUrl("/static/sample_pothole.jpg");
-    });
-  }
-
-  // Поддержка вставки картинки через Ctrl + V
-  window.addEventListener("paste", async (e) => {
-    if (activeView !== "scanner") return;
-    const items = (e.clipboardData || e.originalEvent.clipboardData).items;
-    for (const item of items) {
-      if (item.kind === "file" && item.type.startsWith("image/")) {
-        const file = item.getAsFile();
-        handleFileSelect(file);
-        notice("Картинка успешно вставлена из буфера!", true);
-        return;
-      }
-    }
-  });
-}
-
-async function loadFromUrl(url) {
+async function apiForm(path, formData) {
+  let response;
   try {
-    scannerStatus.hidden = false;
-    scannerStatus.textContent = "Загрузка изображения по ссылке...";
-    const res = await fetch(url);
-    if (!res.ok) throw new Error("Не удалось загрузить картинку напрямую");
-    const blob = await res.blob();
-    const file = new File([blob], "internet_image.jpg", { type: blob.type || "image/jpeg" });
-    handleFileSelect(file);
-    scannerStatus.hidden = true;
-  } catch (err) {
-    scannerStatus.hidden = true;
-    notice(
-      "Сайт-источник заблокировал прямое скачивание (CORS). Скопируйте картинку через 'Копировать изображение' и нажмите Ctrl+V здесь!",
-    );
+    response = await fetch(path, { method: "POST", body: formData });
+  } catch {
+    throw new Error("Нет связи с сервером. Проверьте, запущен ли Docker, и обновите страницу.");
   }
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok)
+    throw new Error(
+      typeof body.detail === "string" ? body.detail : "Ошибка распознавания. Попробуйте ещё раз.",
+    );
+  return body;
 }
-
+function setDragState(active) {
+  dropzone.classList.toggle("dragover", active);
+}
 function handleFileSelect(file) {
-  if (!file.type.startsWith("image/")) {
-    notice("Пожалуйста, выберите файл изображения (JPG, PNG)");
+  if (!file || !SCAN_TYPES.includes(file.type)) {
+    notice("Выберите изображение JPG, PNG или WebP.");
+    return;
+  }
+  if (file.size > MAX_UPLOAD_BYTES) {
+    notice("Изображение больше 10 МБ. Уменьшите размер и попробуйте снова.");
     return;
   }
   selectedScanFile = file;
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    scannerPreviewImg.src = e.target.result;
-    previewBox.hidden = false;
-    btnScan.disabled = false;
-    scannerResults.hidden = true;
-    scanSaveMsg.textContent = "";
-  };
-  reader.readAsDataURL(file);
+  scanDefects = [];
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = URL.createObjectURL(file);
+  $("#scanner-preview-img").src = previewUrl;
+  $("#preview-caption").textContent = `${file.name} · ${(file.size / 1024 / 1024).toFixed(2)} МБ`;
+  $("#preview-box").hidden = false;
+  $("#btn-scan").disabled = false;
+  $("#scanner-results").hidden = true;
+  $("#scan-save-msg").textContent = "";
 }
+async function loadFromUrl(url) {
+  const status = $("#scanner-status");
+  status.hidden = false;
+  status.textContent = "Загружаем изображение…";
+  try {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error();
+    const blob = await response.blob();
+    handleFileSelect(
+      new File([blob], url.split("/").pop() || "image.jpg", { type: blob.type || "image/jpeg" }),
+    );
+  } catch {
+    notice(
+      "Сайт-источник не разрешает скачивание картинки. Скопируйте изображение и нажмите здесь Ctrl+V.",
+    );
+  } finally {
+    status.hidden = true;
+  }
+}
+dropzone.addEventListener("click", (event) => {
+  if (!event.target.closest("#btn-sample-img")) scannerFile.click();
+});
+dropzone.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" || event.key === " ") {
+    event.preventDefault();
+    scannerFile.click();
+  }
+});
+dropzone.addEventListener("dragover", (event) => {
+  event.preventDefault();
+  setDragState(true);
+});
+dropzone.addEventListener("dragleave", () => setDragState(false));
+dropzone.addEventListener("drop", async (event) => {
+  event.preventDefault();
+  setDragState(false);
+  if (event.dataTransfer.files.length) return handleFileSelect(event.dataTransfer.files[0]);
+  const html = event.dataTransfer.getData("text/html");
+  const uri =
+    event.dataTransfer.getData("text/uri-list") || event.dataTransfer.getData("text/plain");
+  const src = html.match(/src=["'](.*?)["']/)?.[1] || (/^https?:\/\//.test(uri) ? uri : "");
+  if (src) await loadFromUrl(src);
+  else notice("Не удалось получить изображение. Скопируйте картинку и нажмите Ctrl+V.");
+});
+scannerFile.addEventListener("change", () => handleFileSelect(scannerFile.files[0]));
+$("#btn-sample-img").addEventListener("click", () => loadFromUrl("/static/sample_pothole.jpg"));
+window.addEventListener("paste", (event) => {
+  if (activeView !== "scanner") return;
+  const item = [...(event.clipboardData?.items || [])].find(
+    (i) => i.kind === "file" && i.type.startsWith("image/"),
+  );
+  if (item) {
+    handleFileSelect(item.getAsFile());
+    notice("Картинка вставлена из буфера обмена.", true);
+  }
+});
 
-if (btnScan) {
-  btnScan.addEventListener("click", async () => {
-    if (!selectedScanFile) return;
-    btnScan.disabled = true;
-    scannerStatus.hidden = false;
-    scannerResults.hidden = true;
-    scannerDetectedList.innerHTML = "";
-    scanSaveMsg.textContent = "";
-
-    try {
-      const formData = new FormData();
-      formData.append("file", selectedScanFile);
-
-      const res = await fetch("/detect/preview", {
-        method: "POST",
-        body: formData,
-      });
-
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.detail || "Ошибка распознавания нейросетью");
-      }
-
-      const data = await res.json();
-      scannerStatus.hidden = true;
-      scannerResults.hidden = false;
-
-      if (data.annotated_image) {
-        scannerPreviewImg.src = "data:image/jpeg;base64," + data.annotated_image;
-      }
-
-      if (!data.defects || data.defects.length === 0) {
-        scannerDetectedList.innerHTML = `
-          <div style="padding:15px;background:#edf5e6;border:1px solid #cbdfbe;border-radius:6px;color:#42683c;font-size:11px;">
-            ✓ Дефектов не обнаружено! Дорожное полотно в норме.
-          </div>
-        `;
-        scannerSaveSection.hidden = true;
-      } else {
-        scannerDetectedList.innerHTML =
-          `
-          <div style="margin-bottom:8px;padding:10px 12px;background:#fbede7;border:1px solid #ecc6b7;border-radius:6px;color:#bf6b4c;font-size:11px;font-weight:600;">
-            ⚠ Обнаружено дефектов на снимке: ${data.defects.length}
-          </div>
-        ` +
-          data.defects
-            .map(
-              (d, idx) => `
-          <div style="display:flex;align-items:center;justify-content:space-between;padding:12px;border:1px solid var(--line);border-radius:6px;background:#fcfdfa;">
-            <div>
-              <strong style="font-size:12px;color:var(--ink);">#${idx + 1} · ${types[d.defect_type] || d.defect_type}</strong>
-              <small style="display:block;color:var(--muted);font-size:9px;">Уверенность ИИ: ${(d.confidence * 100).toFixed(0)}% · Размер рамки: ${Math.round(d.bbox.width)}×${Math.round(d.bbox.height)} px</small>
-            </div>
-            <div style="text-align:right;">
-              <span class="score-badge ${level(d.severity / 5)}">Опасность: ${d.severity}/5</span>
-            </div>
-          </div>
-        `,
-            )
-            .join("");
-        scannerSaveSection.hidden = false;
-      }
-    } catch (err) {
-      scannerStatus.hidden = true;
-      notice(err.message);
-    } finally {
-      btnScan.disabled = false;
+function renderDetections() {
+  const list = $("#scanner-detected-list");
+  if (!scanDefects.length) {
+    list.innerHTML =
+      '<div class="scan-banner ok">✓ Дефектов не обнаружено. Дорожное полотно в норме.</div>';
+    $("#scanner-save-section").hidden = true;
+    return;
+  }
+  list.innerHTML =
+    `<div class="scan-banner warn">⚠ Найдено дефектов: ${scanDefects.length}</div>` +
+    scanDefects
+      .map(
+        (d, i) =>
+          `<div class="detected-item"><div><strong>#${i + 1} · ${types[d.defect_type] || escapeHtml(d.defect_type)}</strong><small>Уверенность ${Math.round(d.confidence * 100)}% · рамка ${Math.round(d.bbox.width)}×${Math.round(d.bbox.height)} px</small><div class="confidence-bar"><span style="width:${Math.round(d.confidence * 100)}%"></span></div></div><span class="score-badge ${level(d.severity / 5)}">${d.severity}/5</span></div>`,
+      )
+      .join("");
+  $("#scanner-save-section").hidden = false;
+  initScanMap();
+}
+function initScanMap() {
+  if (!window.L || !map || $("#scanner-save-section").hidden) return;
+  if (!scanMap) {
+    scanMap = L.map("scan-map").setView(map.getCenter(), 13);
+    addTiles(scanMap);
+    scanMap.on("click", (event) => setScanPoint(event.latlng.lat, event.latlng.lng));
+    const center = map.getCenter();
+    setScanPoint(center.lat, center.lng);
+  }
+  requestAnimationFrame(() => scanMap.invalidateSize());
+}
+function setScanPoint(lat, lon, pan = false) {
+  $("#scan-lat").value = lat.toFixed(6);
+  $("#scan-lon").value = lon.toFixed(6);
+  if (!scanMap) return;
+  if (scanMarker) scanMarker.setLatLng([lat, lon]);
+  else
+    scanMarker = L.marker([lat, lon], {
+      icon: L.divIcon({ className: "report-pin", iconSize: [18, 18], iconAnchor: [9, 9] }),
+    }).addTo(scanMap);
+  if (pan) scanMap.setView([lat, lon], 16);
+}
+[$("#scan-lat"), $("#scan-lon")].forEach((input) =>
+  input.addEventListener("change", () => {
+    const lat = Number($("#scan-lat").value),
+      lon = Number($("#scan-lon").value);
+    if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) setScanPoint(lat, lon, true);
+  }),
+);
+$("#btn-geolocate").addEventListener("click", () => {
+  if (!navigator.geolocation) return notice("Браузер не поддерживает геолокацию.");
+  navigator.geolocation.getCurrentPosition(
+    (position) => setScanPoint(position.coords.latitude, position.coords.longitude, true),
+    () => notice("Не удалось определить местоположение. Отметьте точку на карте."),
+    { enableHighAccuracy: true, timeout: 10000 },
+  );
+});
+$("#btn-scan").addEventListener("click", async () => {
+  if (!selectedScanFile) return;
+  const button = $("#btn-scan");
+  button.disabled = true;
+  $("#scanner-status").textContent = "Анализ через Roboflow API…";
+  $("#scanner-status").hidden = false;
+  $("#scanner-results").hidden = true;
+  $("#scan-save-msg").textContent = "";
+  try {
+    const formData = new FormData();
+    formData.append("file", selectedScanFile);
+    const data = await apiForm("/detect/preview", formData);
+    if (data.annotated_image)
+      $("#scanner-preview-img").src = "data:image/jpeg;base64," + data.annotated_image;
+    scanDefects = data.defects || [];
+    $("#scanner-results").hidden = false;
+    renderDetections();
+  } catch (error) {
+    notice(error.message);
+  } finally {
+    $("#scanner-status").hidden = true;
+    button.disabled = false;
+  }
+});
+$("#btn-save-detected").addEventListener("click", async () => {
+  const button = $("#btn-save-detected"),
+    message = $("#scan-save-msg");
+  const lat = Number($("#scan-lat").value),
+    lon = Number($("#scan-lon").value);
+  if (!$("#scan-lat").value || !$("#scan-lon").value || Math.abs(lat) > 90 || Math.abs(lon) > 180)
+    return notice("Отметьте место съёмки на карте или введите координаты.");
+  button.disabled = true;
+  message.className = "form-result";
+  message.textContent = "Сохраняем…";
+  try {
+    const saved = [];
+    for (const d of scanDefects) {
+      saved.push(
+        await api("/reports", {
+          method: "POST",
+          body: JSON.stringify({
+            lat,
+            lon,
+            defect_type: d.defect_type,
+            severity: d.severity,
+            road_class: $("#scan-road-class").value,
+            description: `ИИ-сканер: уверенность ${Math.round(d.confidence * 100)}%`,
+          }),
+        }),
+      );
     }
-  });
-}
+    const ids = [...new Set(saved.map((r) => r.defect_id))];
+    message.classList.add("success");
+    message.innerHTML = `✓ Сохранено сообщений: ${saved.length}. ${ids.map((id) => `<button class="defect-text-button" data-defect="${id}">Дефект #${id} ↗</button>`).join(" ")}`;
+    invalidatePlan();
+    await refresh();
+  } catch (error) {
+    message.classList.add("error-text");
+    message.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
 
-if (btnSaveDetected) {
-  btnSaveDetected.addEventListener("click", async () => {
-    if (!selectedScanFile) return;
-    btnSaveDetected.disabled = true;
-    scanSaveMsg.textContent = "Сохранение дефекта в базу...";
-
-    try {
-      const lat = parseFloat($("#scan-lat").value);
-      const lon = parseFloat($("#scan-lon").value);
-
-      const formData = new FormData();
-      formData.append("file", selectedScanFile);
-      formData.append("lat", lat);
-      formData.append("lon", lon);
-      formData.append("road_class", "local");
-
-      const res = await fetch("/detect", {
-        method: "POST",
-        body: formData,
-      });
-
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.detail || "Не удалось сохранить");
-      }
-
-      scanSaveMsg.textContent = "✓ Дефект успешно внесен в базу и отображается на карте!";
-      scanSaveMsg.style.color = "var(--green)";
-
-      // Обновляем данные карты и счетчиков
-      setTimeout(() => {
-        loadData();
-      }, 1000);
-    } catch (err) {
-      scanSaveMsg.textContent = "Ошибка: " + err.message;
-      scanSaveMsg.style.color = "var(--red)";
-    } finally {
-      btnSaveDetected.disabled = false;
-    }
-  });
-}
+document.addEventListener("click", (event) => {
+  const layer = event.target.closest("[data-layer]");
+  if (layer) setMapLayer(layer.dataset.layer);
+  const sort = event.target.closest("[data-sort]");
+  if (sort) {
+    const key = sort.dataset.sort;
+    tableSort = { key, direction: tableSort.key === key ? -tableSort.direction : -1 };
+    drawTable();
+  }
+  const csv = event.target.closest("[data-plan-csv]");
+  if (csv) exportPlan(csv.dataset.planCsv);
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") tooltip.hidden = true;
+});
 
 start();
