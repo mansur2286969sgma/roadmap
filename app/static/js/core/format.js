@@ -1,0 +1,63 @@
+/** Russian labels and number/date formatting. */
+export const types = {
+  pothole: "Яма",
+  bump: "Кочка",
+  manhole: "Просевший люк",
+  marking: "Повреждённая разметка",
+};
+
+export const statuses = {
+  new: "Новый",
+  confirmed: "Подтверждён",
+  in_progress: "В работе",
+  fixed: "Устранён",
+};
+
+export const roads = {
+  local: "Местная дорога",
+  main: "Основная дорога",
+  arterial: "Магистральная дорога",
+};
+
+export const factors = {
+  severity: "Серьёзность",
+  confirmations: "Подтверждения",
+  road_class: "Класс дороги",
+  age: "Давность",
+};
+
+export const factorHints = {
+  severity: "Оценка повреждения от 1 до 5",
+  confirmations: "Логарифм числа сообщений, до 100",
+  road_class: "Значимость дороги для города",
+  age: "Рост с насыщением, масштаб — 30 дней",
+};
+
+export const nextStatus = { new: "confirmed", confirmed: "in_progress", in_progress: "fixed" };
+
+export const number = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 });
+
+export const decimal = new Intl.NumberFormat("ru-RU", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+export const money = (n) => `${number.format(n)} ₸`;
+
+export const score = (n) => decimal.format(n);
+
+export const level = (n) => (n >= 0.65 ? "high" : n >= 0.4 ? "medium" : "low");
+
+export const badge = (d) =>
+  `<span class="score-badge ${level(d.priority)}">${score(d.priority)}</span>`;
+
+export const locationText = (d) => `${d.lat.toFixed(5)}, ${d.lon.toFixed(5)}`;
+
+export const signedNumber = (n) => `${n > 0 ? "+" : ""}${number.format(n)}`;
+
+export const signedScore = (n) => `${n > 0 ? "+" : ""}${score(Math.abs(n) < 1e-10 ? 0 : n)}`;
+
+export const percent = (n) => `${Math.round(n * 100)}%`;
+
+export const shortDate = (iso) =>
+  new Date(iso + "T00:00:00").toLocaleDateString("ru-RU", { day: "numeric", month: "short" });

@@ -34,12 +34,57 @@ jobs:
         run: |
           ruff check .
           ruff format --check .
-      - name: Check JavaScript syntax
-        run: node --check app/static/js/app.js
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check JavaScript modules and formatting
+        run: |
+          for f in $(find app/static/js -name '*.js'); do node --check "$f"; done
+          npx --yes prettier@3 --check app/static/js app/static/index.html \
+            app/static/css/style.css app/static/css/planner.css app/static/css/features.css
       - name: Migrate
         run: alembic upgrade head
       - name: Test
         run: pytest -q
+
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_DB: road_priority
+          POSTGRES_USER: road
+          POSTGRES_PASSWORD: road_local_demo
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U road -d road_priority"
+          --health-interval 3s --health-timeout 3s --health-retries 30
+    env:
+      DATABASE_URL: postgresql+psycopg://road:road_local_demo@localhost:5432/road_priority
+      ADMIN_TOKEN: e2e-token
+      E2E_BASE_URL: http://localhost:8000
+      E2E_ADMIN_TOKEN: e2e-token
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.lock
+      - run: pip install -r requirements.lock playwright
+      - run: playwright install --with-deps chromium
+      - name: Start app with synthetic data
+        run: |
+          alembic upgrade head
+          python -m scripts.seed --if-empty
+          uvicorn app.main:app --port 8000 > uvicorn.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:8000/ready && break; sleep 1; done
+      - name: Browser tests
+        run: pytest -q tests/e2e
+      - name: Server log on failure
+        if: failure()
+        run: cat uvicorn.log
 
   docker:
     runs-on: ubuntu-latest
