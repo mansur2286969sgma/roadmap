@@ -51,6 +51,7 @@ export async function refresh() {
   const [stats, items] = await Promise.all([api("/stats"), api("/defects")]);
   state.defects = items;
   state.adminRequired = Boolean(stats.admin_required);
+  document.documentElement.classList.toggle("no-synthetic", !stats.synthetic_data_present);
   $("#stat-reports").textContent = number.format(stats.reports_count);
   $("#stat-defects").textContent = number.format(stats.defects_count);
   $("#stat-high").textContent = state.defects.filter(

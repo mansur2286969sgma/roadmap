@@ -10,6 +10,7 @@ from app.config import settings
 from app.database import SessionLocal
 from app.models import Defect, Report
 from app.schemas import ReportInput
+from app.services.demo import demo_cleared, mark_demo_cleared
 from app.services.reports import change_status, create_report
 from app.services.validation import parse_bbox
 
@@ -91,8 +92,17 @@ def main() -> None:
         help="Never overwrite existing reports (also the default)",
     )
     args = parser.parse_args()
-    if settings.auto_seed or not args.if_empty:
-        seed(args.count)
+    if args.if_empty:
+        if not settings.auto_seed:
+            return
+        with SessionLocal() as session:
+            if demo_cleared(session):
+                print("Demo data was cleared on purpose; automatic seed skipped.")
+                return
+    if seed(args.count):
+        with SessionLocal() as session:
+            mark_demo_cleared(session, False)
+            session.commit()
 
 
 if __name__ == "__main__":

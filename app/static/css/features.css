@@ -842,3 +842,11 @@ a.button {
 .leaflet-marker-draggable {
   cursor: grab;
 }
+
+/* Подписи про синтетические данные скрываются, когда их в базе нет */
+.no-synthetic .synthetic-note {
+  display: none !important;
+}
+.no-synthetic .data-footnote {
+  justify-content: flex-end;
+}
