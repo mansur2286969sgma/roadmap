@@ -94,10 +94,19 @@ export function drawMap() {
         )
         .join("")}<button class="popup-button">Объяснение и статус →</button>`;
       popup.querySelector("button").addEventListener("click", () => openDefect(d.id));
+      const label = `${chosen ? "В плане · " : ""}${types[d.defect_type]} #${d.id} · ${score(d.priority)}`;
+      if (d.cover_photo)
+        popup.insertAdjacentHTML(
+          "afterbegin",
+          `<img class="popup-photo" src="${d.cover_photo}" alt="Фото дефекта #${d.id}" loading="lazy" />`,
+        );
       marker
         .bindPopup(popup)
         .bindTooltip(
-          `${chosen ? "В плане · " : ""}${types[d.defect_type]} #${d.id} · ${score(d.priority)}`,
+          d.cover_photo
+            ? `<img class="tooltip-photo" src="${d.cover_photo}" alt="" /><span>📷 ${label}</span>`
+            : label,
+          { direction: "top", className: d.cover_photo ? "photo-tooltip" : "", offset: [0, -6] },
         );
     });
 }

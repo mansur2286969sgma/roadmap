@@ -1,41 +1,54 @@
-/** Report form with a point picker map. */
-import { api } from "../core/api.js";
-import { $ } from "../core/dom.js";
+/** Report form: optional photo with AI suggestion, GPS from the photo, map point, tracking link. */
+import { api, apiForm } from "../core/api.js";
+import { $, escapeHtml } from "../core/dom.js";
+import { level, statuses, types } from "../core/format.js";
+import { downscale, readGps } from "../core/image.js";
 import { state } from "../core/state.js";
-import { busy } from "../core/ui.js";
+import { busy, notice } from "../core/ui.js";
 import { refresh } from "../main.js";
 import { addTiles } from "./map.js";
 import { invalidatePlan } from "./planner.js";
 
-let reportMap = undefined;
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const MY_REPORTS_KEY = "road-priority.my-reports";
 
+let reportMap = undefined;
 let reportMarker = undefined;
+let photoBlob = null;
+let previewUrl = null;
+let photoVersion = 0;
+let userTouched = { type: false, severity: false };
+
+// --- Map point ---
 
 export function initReportMap() {
   if (!window.L || !state.map) return;
   if (!reportMap) {
     reportMap = L.map("report-map").setView(state.map.getCenter(), 14);
     addTiles(reportMap);
-    reportMap.on("click", (event) => {
-      $("#report-lat").value = event.latlng.lat.toFixed(6);
-      $("#report-lon").value = event.latlng.lng.toFixed(6);
-      updateReportMarker();
-    });
+    reportMap.on("click", (event) =>
+      setPoint(event.latlng.lat, event.latlng.lng, "Точка выбрана на карте"),
+    );
   }
   requestAnimationFrame(() => reportMap.invalidateSize());
+  renderMyReports();
+}
+
+function setPoint(lat, lon, source, pan = false) {
+  $("#report-lat").value = lat.toFixed(6);
+  $("#report-lon").value = lon.toFixed(6);
+  $("#location-source").textContent = source;
+  updateReportMarker();
+  if (pan && reportMap) reportMap.setView([lat, lon], 17);
 }
 
 export function updateReportMarker() {
   if (!reportMap) return;
   const lat = Number($("#report-lat").value),
     lon = Number($("#report-lon").value);
-  if (
-    !$("#report-lat").value ||
-    !$("#report-lon").value ||
-    Math.abs(lat) > 90 ||
-    Math.abs(lon) > 180
-  )
-    return;
+  if (!$("#report-lat").value || !$("#report-lon").value) return;
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
   if (reportMarker) reportMarker.setLatLng([lat, lon]);
   else
     reportMarker = L.marker([lat, lon], {
@@ -43,13 +56,209 @@ export function updateReportMarker() {
     }).addTo(reportMap);
 }
 
-$("#severity").addEventListener("input", (event) => {
-  $("#severity-value").textContent = event.target.value + " из 5";
+$("#btn-geolocate").addEventListener("click", () => {
+  if (!navigator.geolocation) return notice("Браузер не поддерживает геолокацию.");
+  navigator.geolocation.getCurrentPosition(
+    (position) =>
+      setPoint(position.coords.latitude, position.coords.longitude, "Ваше местоположение", true),
+    () => notice("Не удалось определить местоположение. Отметьте точку на карте."),
+    { enableHighAccuracy: true, timeout: 10000 },
+  );
 });
 
 [$("#report-lat"), $("#report-lon")].forEach((el) =>
-  el.addEventListener("change", updateReportMarker),
+  el.addEventListener("change", () => {
+    $("#location-source").textContent = "Координаты введены вручную";
+    updateReportMarker();
+  }),
 );
+
+// --- Photo, GPS and AI suggestion ---
+
+async function handlePhoto(file) {
+  if (!file || !PHOTO_TYPES.includes(file.type)) return notice("Выберите фото JPG, PNG или WebP.");
+  if (file.size > MAX_UPLOAD_BYTES)
+    return notice("Фото больше 10 МБ. Уменьшите размер и попробуйте снова.");
+  const version = ++photoVersion;
+  const gps = await readGps(file);
+  let blob;
+  try {
+    blob = await downscale(file);
+  } catch (error) {
+    return notice(error.message);
+  }
+  if (version !== photoVersion) return;
+  photoBlob = blob;
+  showPreview(blob, `${file.name} · подготовлено ${(blob.size / 1024).toFixed(0)} КБ`);
+  if (gps) setPoint(gps.lat, gps.lon, "📍 Координаты взяты из GPS фото", true);
+  else if (!$("#report-lat").value)
+    $("#location-source").textContent = "В фото нет GPS — отметьте место на карте";
+  analyze(blob, version);
+}
+
+function showPreview(blob, caption) {
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = URL.createObjectURL(blob);
+  $("#photo-preview").src = previewUrl;
+  $("#preview-caption").textContent = caption;
+  $("#preview-box").hidden = false;
+  $("#dropzone").hidden = true;
+}
+
+function clearPhoto() {
+  photoVersion++;
+  photoBlob = null;
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = null;
+  $("#preview-box").hidden = true;
+  $("#dropzone").hidden = false;
+  $("#ai-panel").hidden = true;
+  $("#photo-input").value = "";
+  $("#ai-type-hint").hidden = $("#ai-severity-hint").hidden = true;
+}
+
+async function analyze(blob, version) {
+  const panel = $("#ai-panel"),
+    status = $("#ai-status");
+  panel.hidden = false;
+  status.className = "loading-inline";
+  status.textContent = "Нейросеть ищет дефекты на фото…";
+  $("#ai-detections").innerHTML = "";
+  try {
+    const form = new FormData();
+    form.append("file", blob, "photo.jpg");
+    const result = await apiForm("/detect/preview", form);
+    if (version !== photoVersion) return;
+    if (result.annotated_image)
+      $("#photo-preview").src = "data:image/jpeg;base64," + result.annotated_image;
+    renderDetections(result.defects || []);
+  } catch (error) {
+    if (version !== photoVersion) return;
+    status.className = "ai-note";
+    status.textContent = `ИИ сейчас недоступен (${error.message}). Заполните тип и серьёзность сами — фото всё равно сохранится.`;
+  }
+}
+
+function renderDetections(found) {
+  const status = $("#ai-status");
+  status.className = "ai-note";
+  if (!found.length) {
+    status.textContent = "Нейросеть не нашла дефектов. Если он есть — укажите тип вручную.";
+    return;
+  }
+  const best = found[0];
+  status.innerHTML = `<strong>ИИ нашёл: ${found.length}</strong> · форма заполнена по самому серьёзному. Проверьте и при необходимости поправьте.`;
+  $("#ai-detections").innerHTML = found
+    .map(
+      (d, i) =>
+        `<div class="detected-item"><div><strong>#${i + 1} · ${types[d.defect_type] || escapeHtml(d.defect_type)}</strong><small>Уверенность ${Math.round(d.confidence * 100)}%</small><div class="confidence-bar"><span style="width:${Math.round(d.confidence * 100)}%"></span></div></div><span class="score-badge ${level(d.severity / 5)}">${d.severity}/5</span></div>`,
+    )
+    .join("");
+  if (!userTouched.type && types[best.defect_type]) {
+    $("#report-type").value = best.defect_type;
+    $("#ai-type-hint").hidden = false;
+  }
+  if (!userTouched.severity) {
+    $("#severity").value = best.severity;
+    $("#severity-value").textContent = best.severity + " из 5";
+    $("#ai-severity-hint").hidden = false;
+  }
+}
+
+async function loadSample() {
+  try {
+    const response = await fetch("/static/sample_pothole.jpg");
+    const blob = await response.blob();
+    await handlePhoto(new File([blob], "sample_pothole.jpg", { type: "image/jpeg" }));
+  } catch {
+    notice("Не удалось загрузить пример.");
+  }
+}
+
+const dropzone = $("#dropzone");
+dropzone.addEventListener("click", (event) => {
+  if (!event.target.closest("#btn-sample-img")) $("#photo-input").click();
+});
+dropzone.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" || event.key === " ") {
+    event.preventDefault();
+    $("#photo-input").click();
+  }
+});
+dropzone.addEventListener("dragover", (event) => {
+  event.preventDefault();
+  dropzone.classList.add("dragover");
+});
+dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+dropzone.addEventListener("drop", (event) => {
+  event.preventDefault();
+  dropzone.classList.remove("dragover");
+  if (event.dataTransfer.files.length) handlePhoto(event.dataTransfer.files[0]);
+  else notice("Перетащите файл фото с компьютера или вставьте картинку через Ctrl+V.");
+});
+$("#photo-input").addEventListener("change", () => handlePhoto($("#photo-input").files[0]));
+$("#btn-sample-img").addEventListener("click", loadSample);
+$("#photo-remove").addEventListener("click", clearPhoto);
+window.addEventListener("paste", (event) => {
+  if (state.activeView !== "report") return;
+  const item = [...(event.clipboardData?.items || [])].find(
+    (i) => i.kind === "file" && i.type.startsWith("image/"),
+  );
+  if (item) handlePhoto(item.getAsFile());
+});
+
+$("#severity").addEventListener("input", (event) => {
+  userTouched.severity = true;
+  $("#ai-severity-hint").hidden = true;
+  $("#severity-value").textContent = event.target.value + " из 5";
+});
+$("#report-type").addEventListener("change", () => {
+  userTouched.type = true;
+  $("#ai-type-hint").hidden = true;
+});
+
+// --- Submit and "my reports" ---
+
+function readMyReports() {
+  try {
+    const items = JSON.parse(localStorage.getItem(MY_REPORTS_KEY) || "[]");
+    return Array.isArray(items) ? items.filter((r) => typeof r.token === "string") : [];
+  } catch {
+    return [];
+  }
+}
+function rememberReport(entry) {
+  try {
+    localStorage.setItem(MY_REPORTS_KEY, JSON.stringify([entry, ...readMyReports()].slice(0, 20)));
+  } catch {
+    // Without storage the tracking link is still shown once after sending.
+  }
+}
+export const trackUrl = (token) => `${location.origin}${location.pathname}#track/${token}`;
+
+async function renderMyReports() {
+  const items = readMyReports();
+  $("#my-reports-card").hidden = !items.length;
+  if (!items.length) return;
+  $("#my-reports").innerHTML = items
+    .map(
+      (r) =>
+        `<li><a href="#track/${encodeURIComponent(r.token)}">${types[r.defect_type] || "Дефект"} · сообщение #${r.id}</a><span class="muted">${new Date(r.created_at).toLocaleDateString("ru-RU")}</span><span class="status-badge" data-status-for="${escapeHtml(r.token)}">…</span></li>`,
+    )
+    .join("");
+  await Promise.all(
+    items.slice(0, 10).map(async (r) => {
+      const badge = document.querySelector(`[data-status-for="${CSS.escape(r.token)}"]`);
+      try {
+        const track = await api(`/track/${encodeURIComponent(r.token)}`);
+        badge.className = `status-badge ${track.defect.status}`;
+        badge.textContent = statuses[track.defect.status];
+      } catch {
+        badge.textContent = "—";
+      }
+    }),
+  );
+}
 
 $("#report-form").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -59,10 +268,47 @@ $("#report-form").addEventListener("submit", (event) => {
     for (const key of ["lat", "lon", "severity"]) data[key] = Number(data[key]);
     data.description = data.description.trim() || null;
     const result = await api("/reports", { method: "POST", body: JSON.stringify(data) });
-    $("#report-result").textContent =
-      `Сообщение #${result.id} принято. Дефект #${result.defect_id} доступен на карте и в реестре.`;
+    let photoNote = "";
+    if (photoBlob) {
+      try {
+        const upload = new FormData();
+        upload.append("file", photoBlob, "photo.jpg");
+        upload.append("token", result.tracking_token);
+        await apiForm(`/reports/${result.id}/photo`, upload);
+        photoNote = " Фото прикреплено.";
+      } catch (error) {
+        photoNote = ` Фото не сохранилось: ${error.message}`;
+      }
+    }
+    rememberReport({
+      token: result.tracking_token,
+      id: result.id,
+      defect_id: result.defect_id,
+      defect_type: data.defect_type,
+      created_at: new Date().toISOString(),
+    });
+    const link = trackUrl(result.tracking_token);
+    $("#report-result").className = "form-result success report-success";
+    $("#report-result").innerHTML =
+      `<strong>✓ Сообщение #${result.id} принято.${escapeHtml(photoNote)}</strong><span>Дефект #${result.defect_id} уже на карте. Сохраните личную ссылку, чтобы следить за статусом:</span><div class="track-link"><input readonly value="${escapeHtml(link)}" aria-label="Ссылка на сообщение" /><button type="button" class="button secondary compact-button" data-copy-link>Копировать</button></div><a href="#track/${encodeURIComponent(result.tracking_token)}">Открыть статус →</a>`;
     form.elements.description.value = "";
+    userTouched = { type: false, severity: false };
+    clearPhoto();
     invalidatePlan();
     await refresh();
+    renderMyReports();
   });
+});
+
+document.addEventListener("click", async (event) => {
+  const copy = event.target.closest("[data-copy-link]");
+  if (!copy) return;
+  const input = copy.parentElement.querySelector("input");
+  try {
+    await navigator.clipboard.writeText(input.value);
+    copy.textContent = "Скопировано ✓";
+  } catch {
+    input.select();
+    copy.textContent = "Нажмите Ctrl+C";
+  }
 });

@@ -643,6 +643,60 @@
 :root[data-theme="dark"] .crumb-root > span {
   color: #c4cdc4;
 }
+:root[data-theme="dark"] .ai-note {
+  color: #90ad95;
+  background: #171816;
+  border: 1px solid #343730;
+}
+:root[data-theme="dark"] .ai-hint {
+  background: #1b1d17;
+  color: #85b37f;
+}
+:root[data-theme="dark"] .report-success {
+  background: #171816;
+  border: 1px solid #343930;
+}
+:root[data-theme="dark"] .track-link input {
+  border: 1px solid #353832;
+  background: #141414;
+}
+:root[data-theme="dark"] .photo-tile {
+  background: #151615;
+}
+:root[data-theme="dark"] .photo-hidden {
+  background: repeating-linear-gradient(135deg, #181918 0 8px, #1b1c1a 8px 16px);
+}
+:root[data-theme="dark"] .before-after figcaption {
+  background: #0e1914d9;
+  color: #f2f6ea;
+}
+:root[data-theme="dark"] .report-notes li {
+  background: #161715;
+}
+:root[data-theme="dark"] .after-photo-form input[type="text"] {
+  border: 1px solid #353633;
+  background: #141414;
+}
+:root[data-theme="dark"] .status-steps li::before {
+  background: #1d1e1b;
+}
+:root[data-theme="dark"] .status-steps li.done::before,
+:root[data-theme="dark"] .status-steps li.current::before {
+  background: #2c7055;
+}
+:root[data-theme="dark"] .step-dot {
+  background: #191a18;
+  color: #a0a79c;
+}
+:root[data-theme="dark"] .status-steps .done .step-dot,
+:root[data-theme="dark"] .status-steps .current .step-dot {
+  background: #2c7055;
+  color: #fff;
+}
+:root[data-theme="dark"] .track-report blockquote {
+  border-left: 3px solid #b9d39c;
+  background: #161715;
+}
 
 /* Подложка карты и элементы Leaflet */
 :root[data-theme="dark"] .leaflet-tile-pane {

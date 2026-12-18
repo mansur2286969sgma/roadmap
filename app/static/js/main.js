@@ -10,22 +10,26 @@ import { drawMap, initMap, setMapLayer } from "./views/map.js";
 import { exportPlan, invalidatePlan, updateRequiredOptions } from "./views/planner.js";
 import { drawTable } from "./views/priorities.js";
 import { initReportMap } from "./views/report.js";
-import { initScanMap } from "./views/scanner.js";
 import { applyScenario, renderSavedScenarios } from "./views/scenarios.js";
+import { loadTrack } from "./views/track.js";
 import "./views/experiments.js";
 import "./theme.js";
 
 export const VIEW_TITLES = {
   map: "Карта города",
-  scanner: "ИИ-Сканер дорог",
   report: "Сообщить о дефекте",
   priorities: "Приоритеты",
   planner: "Планировщик бюджета",
   analytics: "Аналитика",
+  track: "Моё сообщение",
 };
+const ALIASES = { scanner: "report" };
 
-export function showView(name) {
-  if (!$("#view-" + name)) name = "map";
+export function showView(route) {
+  let [name, param = ""] = String(route || "").split("/");
+  name = ALIASES[name] || name;
+  if (!$("#view-" + name) || (name === "track" && !param)) name = "map";
+  const hash = name === "track" ? `#track/${param}` : "#" + name;
   const changed = name !== state.activeView;
   state.activeView = name;
   $$(".view").forEach((el) => el.classList.toggle("active", el.id === "view-" + name));
@@ -35,11 +39,11 @@ export function showView(name) {
   });
   $("#crumb").textContent = VIEW_TITLES[name];
   document.title = `${VIEW_TITLES[name]} — Road Priority`;
-  if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+  if (location.hash !== hash) history.replaceState(null, "", hash);
   if (changed) window.scrollTo({ top: 0, behavior: "instant" });
   if (name === "map" && state.map) requestAnimationFrame(() => state.map.invalidateSize());
   if (name === "report") initReportMap();
-  if (name === "scanner") initScanMap();
+  if (name === "track") loadTrack(decodeURIComponent(param));
   if (name === "analytics") loadAnalytics();
 }
 

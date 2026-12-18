@@ -15,6 +15,8 @@ services:
       retries: 30
   app:
     build: .
+    volumes:
+      - photo_data:/code/data/photos
     ports:
       - "127.0.0.1:8000:8000"
     environment:
@@ -32,3 +34,4 @@ services:
         condition: service_healthy
 volumes:
   road_data:
+  photo_data:

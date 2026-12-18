@@ -111,18 +111,39 @@ def test_analytics(page):
     assert page.is_visible(".chart-tooltip")
 
 
-def test_report_and_scanner_save(page):
+def photo_with_gps(path):
+    from PIL import Image
+
+    image = Image.new("RGB", (1200, 900), (95, 92, 85))
+    exif = Image.Exif()
+    gps = exif.get_ifd(0x8825)
+    gps[1], gps[2] = "N", (54.0, 52.0, 24.0)
+    gps[3], gps[4] = "E", (69.0, 8.0, 60.0)
+    image.save(path, "JPEG", exif=exif)
+    return str(path)
+
+
+def test_report_with_photo_gps_ai_and_tracking(page, tmp_path):
     go(page, "report")
-    page.click("#report-map", position={"x": 300, "y": 300})
+    page.set_input_files("#photo-input", photo_with_gps(tmp_path / "road.jpg"))
+    page.wait_for_selector("#ai-panel .detected-item")
+    assert page.input_value("#report-lat").startswith("54.8733")
+    assert page.input_value("#report-lon").startswith("69.15")
+    assert "GPS" in page.text_content("#location-source")
+    assert page.input_value("#severity") == "4"  # suggested by the (mocked) model
+    page.fill("textarea[name=description]", "E2E: яма у остановки")
     page.click("#report-form button[type=submit]")
-    page.wait_for_selector("#report-result:has-text('принято')")
-    go(page, "scanner")
-    page.click("#btn-sample-img")
-    page.wait_for_selector("#btn-scan:not([disabled])")
-    page.click("#btn-scan")
-    page.wait_for_selector("#scanner-save-section:not([hidden])")
-    page.click("#btn-save-detected")
-    page.wait_for_selector("#scan-save-msg:has-text('Сохранено')")
+    page.wait_for_selector("#report-result:has-text('Фото прикреплено')")
+    link = page.input_value(".track-link input")
+    assert "#track/" in link
+    assert page.locator("#my-reports li").count() >= 1
+
+    page.goto(link)
+    page.wait_for_selector(".status-steps .current")
+    assert page.locator("#track-body .photo-tile").count() >= 1
+    assert "E2E: яма у остановки" in page.text_content("#track-body")
+    page.click("#track-body [data-defect]")
+    page.wait_for_selector("#defect-detail .photo-tile")
 
 
 def test_status_change_asks_admin_token(page):

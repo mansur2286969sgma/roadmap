@@ -53,17 +53,27 @@ export function askAdminToken() {
   return true;
 }
 
+/** POST multipart form data (photos). Sends the admin token when one is saved. */
 export async function apiForm(path, formData) {
   let response;
   try {
-    response = await fetch(path, { method: "POST", body: formData });
+    response = await fetch(path, {
+      method: "POST",
+      body: formData,
+      headers: adminToken() ? { "X-Admin-Token": adminToken() } : {},
+    });
   } catch {
     throw new Error("Нет связи с сервером. Проверьте, запущен ли Docker, и обновите страницу.");
   }
   const body = await response.json().catch(() => ({}));
-  if (!response.ok)
-    throw new Error(
-      typeof body.detail === "string" ? body.detail : "Ошибка распознавания. Попробуйте ещё раз.",
+  if (!response.ok) {
+    const error = new Error(
+      typeof body.detail === "string"
+        ? body.detail
+        : "Не удалось загрузить фото. Попробуйте ещё раз.",
     );
+    error.status = response.status;
+    throw error;
+  }
   return body;
 }

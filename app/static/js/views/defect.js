@@ -14,8 +14,15 @@ import {
   types,
 } from "../core/format.js";
 import { planViews, state } from "../core/state.js";
-import { busy } from "../core/ui.js";
+import { busy, notice } from "../core/ui.js";
 import { refresh } from "../main.js";
+import {
+  afterPhotoForm,
+  galleryHtml,
+  reportsHtml,
+  setPhotoHidden,
+  uploadAfterPhoto,
+} from "./photos.js";
 import { invalidatePlan } from "./planner.js";
 
 export async function openDefect(id) {
@@ -34,9 +41,16 @@ export async function openDefect(id) {
     const snapshot = context
       ? [...context.selected, ...context.rejected.map((r) => r.defect)].find((d) => d.id === id)
       : null;
-    const d = { ...live, ...snapshot, status: live.status, status_history: live.status_history };
+    const d = {
+      ...live,
+      ...snapshot,
+      status: live.status,
+      status_history: live.status_history,
+      photos: live.photos,
+      reports: live.reports,
+    };
     if (!dialog.open) return;
-    body.innerHTML = `<div class="detail-heading"><h2>${types[d.defect_type]} #${d.id}</h2>${badge(d)}</div><div class="detail-location">${locationText(d)} · ${roads[d.road_class]}</div><span class="status-badge ${d.status}">${statuses[d.status]}</span><div class="detail-info"><span>Серьёзность <strong>${d.max_severity}/5</strong></span><span>Сообщений <strong>${d.confirmations_count}</strong></span><span>Ремонт <strong>${money(d.estimated_cost)}</strong></span></div><h3>Из чего складывается приоритет</h3>${Object.entries(
+    body.innerHTML = `<div class="detail-heading"><h2>${types[d.defect_type]} #${d.id}</h2>${badge(d)}</div><div class="detail-location">${locationText(d)} · ${roads[d.road_class]}</div><span class="status-badge ${d.status}">${statuses[d.status]}</span><div class="detail-info"><span>Серьёзность <strong>${d.max_severity}/5</strong></span><span>Сообщений <strong>${d.confirmations_count}</strong></span><span>Ремонт <strong>${money(d.estimated_cost)}</strong></span></div>${galleryHtml(d.photos)}${reportsHtml(d.reports)}<h3>Из чего складывается приоритет</h3>${Object.entries(
       d.explanation,
     )
       .map(
@@ -45,7 +59,33 @@ export async function openDefect(id) {
       )
       .join(
         "",
-      )}<p class="detail-caption">${snapshot ? `Сценарий: ${escapeHtml(state.scenarioName)}. ` : "Общие веса. "}Вклад = нормализованный фактор × вес. Сумма вкладов: ${score(d.priority)} из 1.<br>Первое сообщение: ${new Date(d.first_reported_at).toLocaleDateString("ru-RU")}. Стоимость демонстрационная.</p>${nextStatus[d.status] && state.adminRequired && !adminToken() ? '<p class="detail-caption admin-note">🔒 Демо-версия: смена статуса доступна администратору.</p>' : ""}${nextStatus[d.status] ? `<form class="detail-status-form" id="status-form"><label>Следующий статус<select name="status"><option value="${nextStatus[d.status]}">${statuses[nextStatus[d.status]]}</option></select></label><button type="submit" class="button primary">Обновить</button></form>` : '<p class="detail-caption">Дефект устранён. Новое сообщение создаст новый дефект.</p>'}<ul class="history-list">${d.status_history.map((h) => `<li>${new Date(h.changed_at).toLocaleString("ru-RU")} · ${statuses[h.old_status]} → ${statuses[h.new_status]}</li>`).join("")}</ul>`;
+      )}<p class="detail-caption">${snapshot ? `Сценарий: ${escapeHtml(state.scenarioName)}. ` : "Общие веса. "}Вклад = нормализованный фактор × вес. Сумма вкладов: ${score(d.priority)} из 1.<br>Первое сообщение: ${new Date(d.first_reported_at).toLocaleDateString("ru-RU")}. Стоимость демонстрационная.</p>${nextStatus[d.status] && state.adminRequired && !adminToken() ? '<p class="detail-caption admin-note">🔒 Демо-версия: смена статуса доступна администратору.</p>' : ""}${nextStatus[d.status] ? `<form class="detail-status-form" id="status-form"><label>Следующий статус<select name="status"><option value="${nextStatus[d.status]}">${statuses[nextStatus[d.status]]}</option></select></label><button type="submit" class="button primary">Обновить</button></form>` : '<p class="detail-caption">Дефект устранён. Новое сообщение создаст новый дефект.</p>'}<ul class="history-list">${d.status_history.map((h) => `<li>${new Date(h.changed_at).toLocaleString("ru-RU")} · ${statuses[h.old_status]} → ${statuses[h.new_status]}</li>`).join("")}</ul>${afterPhotoForm(d)}`;
+    body.querySelectorAll("[data-photo-toggle]").forEach((button) =>
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          await setPhotoHidden(
+            Number(button.dataset.photoToggle),
+            button.dataset.hidden !== "true",
+          );
+          await refresh();
+          await openDefect(id);
+        } catch (error) {
+          notice(error.message);
+          button.disabled = false;
+        }
+      }),
+    );
+    const afterForm = $("#after-photo-form");
+    if (afterForm)
+      afterForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        busy(afterForm, async () => {
+          await uploadAfterPhoto(id, afterForm);
+          await refresh();
+          await openDefect(id);
+        });
+      });
     const form = $("#status-form");
     if (form)
       form.addEventListener("submit", (event) => {

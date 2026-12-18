@@ -18,6 +18,8 @@ services:
       retries: 30
   app:
     build: .
+    volumes:
+      - photo_data:/code/data/photos
     restart: unless-stopped
     environment:
       DATABASE_URL: postgresql+psycopg://road:${DB_PASSWORD}@db:5432/road_priority
@@ -50,5 +52,6 @@ services:
       - app
 volumes:
   road_data:
+  photo_data:
   caddy_data:
   caddy_config:

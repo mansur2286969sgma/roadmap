@@ -88,12 +88,9 @@
         <button class="nav-item active" data-view="map">
           <svg><use href="#i-map" /></svg><span>Карта города</span><span class="nav-arrow">↗</span>
         </button>
-        <button class="nav-item" data-view="scanner">
-          <svg><use href="#i-camera" /></svg><span>ИИ-Сканер дорог</span
-          ><span class="count-pill nav-pill">AI</span>
-        </button>
         <button class="nav-item" data-view="report">
-          <svg><use href="#i-plus" /></svg><span>Сообщить о дефекте</span>
+          <svg><use href="#i-plus" /></svg><span>Сообщить о дефекте</span
+          ><span class="count-pill nav-pill">AI</span>
         </button>
         <button class="nav-item" data-view="priorities">
           <svg><use href="#i-list" /></svg><span>Приоритеты</span
@@ -274,18 +271,21 @@
             ><span class="footnote-right">Прозрачная формула · Без персональных данных</span>
           </div>
         </section>
-        <section class="view" id="view-scanner" aria-labelledby="scanner-heading">
+        <section class="view" id="view-report" aria-labelledby="report-heading">
           <div class="page-heading">
             <div>
-              <div class="eyebrow">КОМПЬЮТЕРНОЕ ЗРЕНИЕ / ROBOFLOW</div>
-              <h1 id="scanner-heading">ИИ-Сканер дорог<span class="accent-dot">.</span></h1>
-              <p>Загрузите фото дороги. Нейросеть найдёт ямы, выбоины и трещины.</p>
+              <div class="eyebrow">СДЕЛАТЬ ГОРОД ЛУЧШЕ · ИИ-ПОМОЩНИК</div>
+              <h1 id="report-heading">Сообщить о дефекте<span class="accent-dot">.</span></h1>
+              <p>
+                Приложите фото — нейросеть подскажет тип и серьёзность, а место возьмём из GPS
+                снимка. Фото необязательно.
+              </p>
             </div>
           </div>
           <div class="report-layout">
             <article class="card">
               <div class="card-header">
-                <h2>01 / Изображение дороги</h2>
+                <h2>01 / Фото и место</h2>
                 <span class="muted">JPG, PNG, WebP · до 10 МБ</span>
               </div>
               <div class="scanner-body">
@@ -294,159 +294,131 @@
                   class="dropzone"
                   role="button"
                   tabindex="0"
-                  aria-label="Выбрать фото дороги"
+                  aria-label="Добавить фото дефекта"
                 >
                   <svg class="dropzone-icon"><use href="#i-camera" /></svg>
-                  <strong>Нажмите, перетащите фото сюда или нажмите Ctrl+V</strong>
-                  <small>Снимки с диска, из интернета или буфера обмена</small>
+                  <strong>Сфотографируйте или выберите фото</strong>
+                  <small>Можно перетащить файл сюда или вставить из буфера (Ctrl+V)</small>
                   <button id="btn-sample-img" type="button" class="button secondary small-button">
-                    Загрузить пример ямы
+                    Пример: фото ямы
                   </button>
                   <input
                     type="file"
-                    id="scanner-file"
+                    id="photo-input"
                     accept="image/jpeg,image/png,image/webp"
                     hidden
                   />
                 </div>
                 <figure id="preview-box" class="scan-preview" hidden>
-                  <img id="scanner-preview-img" alt="Фото дороги для анализа" />
-                  <figcaption id="preview-caption"></figcaption>
+                  <img id="photo-preview" alt="Фото дефекта" />
+                  <figcaption>
+                    <span id="preview-caption"></span>
+                    <button type="button" id="photo-remove" class="text-link">Убрать фото</button>
+                  </figcaption>
                 </figure>
-              </div>
-            </article>
-            <div class="card form-card">
-              <h2>02 / Анализ нейросетью</h2>
-              <p class="scanner-intro">
-                Модель детекции (Roboflow Workflow) находит дефекты на снимке. Серьёзность
-                оценивается по размеру найденной области, от 2 до 5.
-              </p>
-              <button id="btn-scan" class="button primary full" type="button" disabled>
-                Запустить анализ ИИ <svg><use href="#i-arrow" /></svg>
-              </button>
-              <div id="scanner-status" class="loading-inline" role="status" hidden>
-                Анализ через Roboflow API…
-              </div>
-              <div id="scanner-results" class="scanner-results" hidden>
-                <h3>Результат распознавания</h3>
-                <div id="scanner-detected-list" class="detected-list"></div>
-                <div id="scanner-save-section" class="scanner-save" hidden>
-                  <h3>Сохранить в реестр города</h3>
-                  <p>Отметьте место съёмки на карте или используйте геолокацию.</p>
-                  <div
-                    id="scan-map"
-                    class="scan-map"
-                    aria-label="Карта для выбора места съёмки"
-                  ></div>
-                  <div class="form-row">
-                    <label
-                      >Широта<input id="scan-lat" type="number" step="any" min="-90" max="90"
-                    /></label>
-                    <label
-                      >Долгота<input id="scan-lon" type="number" step="any" min="-180" max="180"
-                    /></label>
-                  </div>
-                  <button type="button" id="btn-geolocate" class="text-link">
-                    <svg><use href="#i-locate" /></svg>Моё местоположение
-                  </button>
-                  <label
-                    >Класс дороги<select id="scan-road-class">
-                      <option value="local">Местная — двор, небольшая улица</option>
-                      <option value="main">Основная — городская улица</option>
-                      <option value="arterial">Магистральная</option>
-                    </select></label
-                  >
-                  <button id="btn-save-detected" class="button secondary full" type="button">
-                    Внести в реестр и на карту ↗
-                  </button>
-                  <p id="scan-save-msg" class="form-result" role="status"></p>
+                <div id="ai-panel" class="ai-panel" hidden>
+                  <div id="ai-status" class="loading-inline" role="status"></div>
+                  <div id="ai-detections" class="detected-list"></div>
                 </div>
               </div>
-            </div>
-          </div>
-        </section>
-        <section class="view" id="view-report" aria-labelledby="report-heading">
-          <div class="page-heading">
-            <div>
-              <div class="eyebrow">СДЕЛАТЬ ГОРОД ЛУЧШЕ</div>
-              <h1 id="report-heading">Сообщить о дефекте<span class="accent-dot">.</span></h1>
-              <p>Отметьте точку на карте. Всё остальное займёт минуту.</p>
-            </div>
-          </div>
-          <div class="report-layout">
-            <article class="card">
-              <div class="card-header">
-                <h2>01 / Где находится дефект?</h2>
-                <span class="muted">Нажмите на карту</span>
+              <div class="map-picker-header">
+                <strong>Где это?</strong>
+                <span id="location-source" class="location-source"></span>
+                <button type="button" id="btn-geolocate" class="text-link">
+                  <svg><use href="#i-locate" /></svg>Моё местоположение
+                </button>
               </div>
               <div id="report-map" class="report-map"></div>
               <div class="form-map-note">
-                Повторные сообщения одного типа в пределах 15 м объединяются автоматически.
+                Нажмите на карту, чтобы поставить или передвинуть точку. Повторные сообщения одного
+                типа в пределах 15 м объединяются автоматически.
               </div>
             </article>
-            <form id="report-form" class="card form-card">
-              <h2>02 / Что нужно исправить?</h2>
-              <div class="form-row">
+            <div class="report-side">
+              <form id="report-form" class="card form-card">
+                <h2>02 / Что нужно исправить?</h2>
+                <div class="form-row">
+                  <label
+                    >Широта<input
+                      id="report-lat"
+                      name="lat"
+                      type="number"
+                      step="any"
+                      min="-90"
+                      max="90"
+                      placeholder="Точка на карте"
+                      required /></label
+                  ><label
+                    >Долгота<input
+                      id="report-lon"
+                      name="lon"
+                      type="number"
+                      step="any"
+                      min="-180"
+                      max="180"
+                      placeholder="или из фото"
+                      required
+                  /></label>
+                </div>
                 <label
-                  >Широта<input
-                    id="report-lat"
-                    name="lat"
-                    type="number"
-                    step="any"
-                    min="-90"
-                    max="90"
-                    placeholder="Выберите точку"
-                    required /></label
+                  >Тип дефекта <span id="ai-type-hint" class="ai-hint" hidden>ИИ</span
+                  ><select name="defect_type" id="report-type">
+                    <option value="pothole">Яма</option>
+                    <option value="bump">Кочка</option>
+                    <option value="manhole">Просевший люк</option>
+                    <option value="marking">Повреждённая разметка</option>
+                  </select></label
                 ><label
-                  >Долгота<input
-                    id="report-lon"
-                    name="lon"
-                    type="number"
-                    step="any"
-                    min="-180"
-                    max="180"
-                    placeholder="На карте слева"
-                    required
+                  >Серьёзность <span id="severity-value" class="inline-value">3 из 5</span
+                  ><span id="ai-severity-hint" class="ai-hint" hidden>ИИ</span
+                  ><input type="range" name="severity" id="severity" min="1" max="5" value="3"
                 /></label>
-              </div>
-              <label
-                >Тип дефекта<select name="defect_type">
-                  <option value="pothole">Яма</option>
-                  <option value="bump">Кочка</option>
-                  <option value="manhole">Просевший люк</option>
-                  <option value="marking">Повреждённая разметка</option>
-                </select></label
-              ><label
-                >Серьёзность <span id="severity-value" class="inline-value">3 из 5</span
-                ><input type="range" name="severity" id="severity" min="1" max="5" value="3"
-              /></label>
-              <div class="range-labels">
-                <span>Небольшой дефект</span><span>Сильное повреждение</span>
-              </div>
-              <label
-                >Класс дороги<select name="road_class">
-                  <option value="local">Местная — двор, небольшая улица</option>
-                  <option value="main">Основная — городская улица</option>
-                  <option value="arterial">Магистральная</option>
-                </select></label
-              ><label
-                >Короткое описание <span class="muted">необязательно</span
-                ><textarea
-                  name="description"
-                  maxlength="500"
-                  rows="3"
-                  placeholder="Например: глубокая яма у перекрёстка"
-                ></textarea>
-              </label>
-              <p class="privacy-note">
-                Не указывайте имена, контакты, номера автомобилей и другие персональные данные.
-              </p>
-              <button class="button primary full" type="submit">
-                Отправить сообщение <svg><use href="#i-arrow" /></svg>
-              </button>
-              <p id="report-result" class="form-result" role="status"></p>
-            </form>
+                <div class="range-labels">
+                  <span>Небольшой дефект</span><span>Сильное повреждение</span>
+                </div>
+                <label
+                  >Класс дороги<select name="road_class">
+                    <option value="local">Местная — двор, небольшая улица</option>
+                    <option value="main">Основная — городская улица</option>
+                    <option value="arterial">Магистральная</option>
+                  </select></label
+                ><label
+                  >Описание <span class="muted">необязательно</span
+                  ><textarea
+                    name="description"
+                    maxlength="500"
+                    rows="3"
+                    placeholder="Например: глубокая яма у перекрёстка, вода после дождя"
+                  ></textarea>
+                </label>
+                <p class="privacy-note">
+                  Фото и описание увидят все посетители. Метаданные фото (GPS, модель телефона)
+                  удаляются при сохранении. Не указывайте имена, контакты и номера автомобилей.
+                </p>
+                <button class="button primary full" type="submit">
+                  Отправить сообщение <svg><use href="#i-arrow" /></svg>
+                </button>
+                <div id="report-result" class="form-result" role="status"></div>
+              </form>
+              <article class="card my-reports" id="my-reports-card" hidden>
+                <div class="card-header">
+                  <h2>Мои сообщения</h2>
+                  <span class="muted">в этом браузере</span>
+                </div>
+                <ul id="my-reports" class="my-reports-list"></ul>
+              </article>
+            </div>
           </div>
+        </section>
+        <section class="view" id="view-track" aria-labelledby="track-heading">
+          <div class="page-heading">
+            <div>
+              <div class="eyebrow">ЛИЧНАЯ ССЫЛКА</div>
+              <h1 id="track-heading">Моё сообщение<span class="accent-dot">.</span></h1>
+              <p>Статус дефекта, о котором вы сообщили. Ссылку знаете только вы.</p>
+            </div>
+          </div>
+          <div id="track-body" class="track-body"></div>
         </section>
         <section class="view" id="view-priorities" aria-labelledby="priorities-heading">
           <div class="page-heading">
