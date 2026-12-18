@@ -23,6 +23,12 @@ def require_admin(x_admin_token: Annotated[str | None, Header()] = None) -> None
         raise HTTPException(401, "Это действие в демо-версии доступно только администратору")
 
 
+def is_admin(token: str | None) -> bool:
+    """True when the request may see admin-only data (always true without a token set)."""
+    expected = settings.admin_token
+    return not expected or bool(token and secrets.compare_digest(token, expected))
+
+
 class RateLimiter:
     """Sliding one-hour window per client IP, kept in memory of a single process."""
 

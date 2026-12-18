@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     demo_bbox: str = "69.10,54.84,69.22,54.92"
     # Public demo protection. Empty token and zero limits keep local behaviour unchanged.
     admin_token: str = ""
+    photo_dir: str = "data/photos"
     detect_limit_per_hour: int = 0
     report_limit_per_hour: int = 0
 

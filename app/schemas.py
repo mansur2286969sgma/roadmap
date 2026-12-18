@@ -1,6 +1,6 @@
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -102,11 +102,36 @@ class DefectOutput(BaseModel):
     estimated_cost: int
     priority: float
     explanation: dict[str, Contribution]
+    cover_photo: str | None = None
 
 
 class ReportCreated(BaseModel):
     id: int
     defect_id: int
+    tracking_token: str
+
+
+class PhotoOutput(BaseModel):
+    id: int
+    kind: Literal["report", "after"]
+    url: str
+    thumb_url: str
+    width: int
+    height: int
+    caption: str | None
+    hidden: bool
+    created_at: datetime
+
+
+class ReportNote(BaseModel):
+    id: int
+    severity: int
+    description: str | None
+    created_at: datetime
+
+
+class PhotoVisibility(BaseModel):
+    hidden: bool
 
 
 class HistoryOutput(BaseModel):
@@ -117,6 +142,14 @@ class HistoryOutput(BaseModel):
 
 class DefectDetail(DefectOutput):
     status_history: list[HistoryOutput]
+    photos: list[PhotoOutput] = []
+    reports: list[ReportNote] = []
+
+
+class TrackOutput(BaseModel):
+    report: ReportNote
+    has_photo: bool
+    defect: DefectDetail
 
 
 class RejectedDefect(BaseModel):

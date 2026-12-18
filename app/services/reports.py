@@ -1,3 +1,4 @@
+import secrets
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -53,6 +54,7 @@ def create_report(
         description=data.description,
         created_at=now,
         defect_id=defect.id,
+        tracking_token=secrets.token_urlsafe(16),
     )
     session.add(report)
     session.flush()

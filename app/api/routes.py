@@ -1,21 +1,24 @@
 from collections import Counter
 from datetime import UTC, datetime
+from secrets import compare_digest
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from fastapi.responses import Response
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
+from fastapi.responses import FileResponse, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_session
-from app.models import AppSetting, Report
+from app.models import AppSetting, Photo, Report
 from app.repositories.defects import history, weights
 from app.schemas import (
     CompareInput,
     DefectDetail,
     DefectOutput,
     DefectType,
+    PhotoOutput,
+    PhotoVisibility,
     PlanComparison,
     PlanInput,
     PlanOutput,
@@ -28,9 +31,11 @@ from app.schemas import (
     SensitivityOutput,
     Status,
     StatusInput,
+    TrackOutput,
     Weights,
 )
-from app.security import rate_limit, require_admin
+from app.security import is_admin, rate_limit, require_admin
+from app.services import photos
 from app.services.analytics import summarize
 from app.services.detector import DetectorError, analyze_road_image, validate_image
 from app.services.export import defects_csv
@@ -50,7 +55,100 @@ DetectLimit = Depends(rate_limit("detect", lambda: settings.detect_limit_per_hou
 def post_report(data: ReportInput, db: DB) -> dict:
     report = create_report(db, data)
     db.commit()
-    return {"id": report.id, "defect_id": report.defect_id}
+    return {"id": report.id, "defect_id": report.defect_id, "tracking_token": report.tracking_token}
+
+
+@router.post(
+    "/reports/{report_id}/photo",
+    status_code=201,
+    response_model=PhotoOutput,
+    dependencies=[ReportLimit],
+)
+async def post_report_photo(
+    report_id: int,
+    db: DB,
+    file: Annotated[UploadFile, File(description="Фото дефекта: JPG, PNG или WebP до 10 МБ")],
+    token: Annotated[str, Form(description="tracking_token из ответа POST /reports")],
+) -> dict:
+    """Прикрепляет одно фото к своему сообщению; метаданные фото удаляются."""
+    report = db.get(Report, report_id)
+    if (
+        report is None
+        or not report.tracking_token
+        or not compare_digest(token, report.tracking_token)
+    ):
+        raise HTTPException(404, "Сообщение не найдено")
+    if db.scalar(select(Photo.id).where(Photo.report_id == report_id)) is not None:
+        raise HTTPException(409, "К этому сообщению уже приложено фото")
+    photo = photos.store_photo(db, report.defect_id, await file.read(), "report", report_id)
+    db.commit()
+    return photos.serialize(photo)
+
+
+@router.get("/photos/{key}.jpg", include_in_schema=False)
+def get_photo(key: str, db: DB) -> FileResponse:
+    return _photo_response(key, db, thumb=False)
+
+
+@router.get("/photos/{key}/thumb.jpg", include_in_schema=False)
+def get_photo_thumb(key: str, db: DB) -> FileResponse:
+    return _photo_response(key, db, thumb=True)
+
+
+def _photo_response(key: str, db: DB, thumb: bool) -> FileResponse:
+    path = photos.photo_file(key, thumb)
+    hidden = db.scalar(select(Photo.hidden).where(Photo.file_key == key))
+    if hidden is None or hidden or not path.exists():
+        raise HTTPException(404, "Фото не найдено")
+    return FileResponse(
+        path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"}
+    )
+
+
+@router.patch("/photos/{photo_id}", response_model=PhotoOutput, dependencies=[Admin])
+def patch_photo(photo_id: int, data: PhotoVisibility, db: DB) -> dict:
+    photo = db.get(Photo, photo_id)
+    if photo is None:
+        raise HTTPException(404, "Фото не найдено")
+    photo.hidden = data.hidden
+    db.commit()
+    return photos.serialize(photo)
+
+
+@router.post(
+    "/defects/{defect_id}/photos",
+    status_code=201,
+    response_model=PhotoOutput,
+    dependencies=[Admin],
+)
+async def post_after_photo(
+    defect_id: int,
+    db: DB,
+    file: Annotated[UploadFile, File(description="Фото после ремонта")],
+    caption: Annotated[str | None, Form(max_length=500)] = None,
+) -> dict:
+    """Фото «после ремонта» от администратора."""
+    photos.ensure_defect(db, defect_id)
+    photo = photos.store_photo(db, defect_id, await file.read(), "after", caption=caption)
+    db.commit()
+    return photos.serialize(photo)
+
+
+@router.get("/track/{token}", response_model=TrackOutput)
+def track(token: str, db: DB) -> dict:
+    """Статус дефекта по личной ссылке автора сообщения."""
+    report = photos.report_by_token(db, token)
+    has_photo = db.scalar(select(Photo.id).where(Photo.report_id == report.id)) is not None
+    return {
+        "report": {
+            "id": report.id,
+            "severity": report.severity,
+            "description": report.description,
+            "created_at": report.created_at,
+        },
+        "has_photo": has_photo,
+        "defect": get_defect(report.defect_id, db, None),
+    }
 
 
 @router.get("/defects", response_model=list[DefectOutput])
@@ -60,12 +158,14 @@ def get_defects(
     defect_type: DefectType | None = None,
     bbox: str | None = None,
 ) -> list[dict]:
-    return ranked(
+    items = ranked(
         db,
         status.value if status else None,
         defect_type.value if defect_type else None,
         parse_bbox(bbox),
     )
+    covers = photos.cover_thumbs(db)
+    return [{**d, "cover_photo": covers.get(d["id"])} for d in items]
 
 
 @router.get("/defects/export.csv", response_class=Response)
@@ -83,18 +183,27 @@ def export_defects(
 
 
 @router.get("/defects/{defect_id}", response_model=DefectDetail)
-def get_defect(defect_id: int, db: DB) -> dict:
+def get_defect(
+    defect_id: int, db: DB, x_admin_token: Annotated[str | None, Header()] = None
+) -> dict:
     defect = next((d for d in ranked(db) if d["id"] == defect_id), None)
     if defect is None:
         raise HTTPException(404, "Дефект не найден")
-    return {**defect, "status_history": history(db, defect_id)}
+    gallery = photos.defect_photos(db, defect_id, include_hidden=is_admin(x_admin_token))
+    return {
+        **defect,
+        "cover_photo": next((p["thumb_url"] for p in gallery if not p["hidden"]), None),
+        "status_history": history(db, defect_id),
+        "photos": gallery,
+        "reports": photos.defect_reports(db, defect_id),
+    }
 
 
 @router.patch("/defects/{defect_id}/status", response_model=DefectDetail, dependencies=[Admin])
 def patch_status(defect_id: int, data: StatusInput, db: DB) -> dict:
     change_status(db, defect_id, data.status.value)
     db.commit()
-    return get_defect(defect_id, db)
+    return get_defect(defect_id, db, settings.admin_token or None)
 
 
 @router.get("/settings/weights", response_model=Weights)
