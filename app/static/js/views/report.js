@@ -352,7 +352,7 @@ $("#report-form").addEventListener("submit", (event) => {
     const link = trackUrl(result.tracking_token);
     $("#report-result").className = "form-result success report-success";
     $("#report-result").innerHTML =
-      `<strong>✓ Сообщение #${result.id} принято.${escapeHtml(photoNote)}</strong><span>Дефект #${result.defect_id} уже на карте. Сохраните личную ссылку, чтобы следить за статусом:</span><div class="track-link"><input readonly value="${escapeHtml(link)}" aria-label="Ссылка на сообщение" /><button type="button" class="button secondary compact-button" data-copy-link>Копировать</button></div><a href="#track/${encodeURIComponent(result.tracking_token)}">Открыть статус →</a>`;
+      `<strong>✓ Сообщение #${result.id} принято.${escapeHtml(photoNote)}</strong><span>Дефект #${result.defect_id} уже на карте. Сохраните личную ссылку, чтобы следить за статусом:</span><div class="track-link"><input readonly value="${escapeHtml(link)}" aria-label="Ссылка на сообщение" /><button type="button" class="button secondary compact-button" data-copy-link>Копировать</button></div><div class="plan-actions"><button type="button" class="button primary compact-button" data-focus-defect="${result.defect_id}">Показать на карте города ↗</button><a class="button secondary compact-button" href="#track/${encodeURIComponent(result.tracking_token)}">Статус сообщения</a></div>`;
     form.elements.description.value = "";
     userTouched = { type: false, severity: false };
     clearPhoto();

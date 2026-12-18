@@ -137,6 +137,10 @@ def test_report_with_photo_gps_ai_and_tracking(page, tmp_path):
     link = page.input_value(".track-link input")
     assert "#track/" in link
     assert page.locator("#my-reports li").count() >= 1
+    page.click("[data-focus-defect]")
+    page.wait_for_selector("#view-map.active .leaflet-popup .popup-photo")
+    page.goto(BASE)
+    page.wait_for_selector(".urgent-item")
 
     page.goto(link)
     page.wait_for_selector(".status-steps .current")

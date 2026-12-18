@@ -3,9 +3,11 @@ import { $, $$ } from "../core/dom.js";
 import { badge, factors, level, number, roads, score, statuses, types } from "../core/format.js";
 import { state } from "../core/state.js";
 import { notice } from "../core/ui.js";
+import { showView } from "../main.js";
 import { openDefect } from "./defect.js";
 
 let markerLayer = undefined;
+const markersById = new Map();
 
 let mapLayer = "points";
 
@@ -51,6 +53,7 @@ export function drawMap() {
       : '<span>Приоритет</span><span><i class="dot low"></i>Низкий</span><span><i class="dot medium"></i>Средний</span><span><i class="dot high"></i>Высокий</span><span class="map-hint">Нажмите на точку для объяснения</span>';
   if (!markerLayer) return;
   markerLayer.clearLayers();
+  markersById.clear();
   drawHeat(visible);
   if (mapLayer === "heat" && !planIds) return;
   const overrides = new Map(
@@ -84,6 +87,7 @@ export function drawMap() {
         fillColor: color,
         fillOpacity: planIds && !chosen ? 0.18 : d.status === "fixed" ? 0.45 : 0.95,
       }).addTo(markerLayer);
+      markersById.set(d.id, marker);
       const popup = document.createElement("div");
       popup.innerHTML = `<div class="popup-header"><strong>${types[d.defect_type]} #${d.id}</strong>${badge(d)}</div><div class="popup-subtitle">${roads[d.road_class]} · ${statuses[d.status]}${chosen ? " · В выбранном плане" : ""}</div>${Object.entries(
         d.explanation,
@@ -152,3 +156,37 @@ export function setMapLayer(layer) {
   });
   drawMap();
 }
+
+/** Open the city map centred on one defect, with its popup open and filters cleared. */
+export function focusDefect(id) {
+  const defect = state.defects.find((d) => d.id === id);
+  if (!defect) return notice("Дефект не найден на карте. Обновите страницу.");
+  state.mapKind = "";
+  $$("[data-kind]").forEach((b) => b.classList.toggle("selected", b.dataset.kind === ""));
+  $("#map-status").value = "";
+  if ($("#map-plan-only")) $("#map-plan-only").checked = false;
+  if (mapLayer === "heat") setMapLayer("points");
+  else drawMap();
+  showView("map");
+  requestAnimationFrame(() => {
+    $(".map-card").scrollIntoView({ block: "start", behavior: "instant" });
+    state.map.invalidateSize();
+    // Put the marker in the lower part of the map so the popup (with photo) fits above it.
+    const size = state.map.getSize();
+    const point = state.map.project([defect.lat, defect.lon], 17).subtract([0, size.y * 0.28]);
+    state.map.setView(state.map.unproject(point, 17), 17, { animate: false });
+    const marker = markersById.get(id);
+    if (!marker) return;
+    marker.openPopup();
+    marker
+      .getPopup()
+      ?.getElement()
+      ?.querySelector("img")
+      ?.addEventListener("load", () => marker.getPopup().update(), { once: true });
+  });
+}
+
+document.addEventListener("click", (event) => {
+  const target = event.target.closest("[data-focus-defect]");
+  if (target) focusDefect(Number(target.dataset.focusDefect));
+});

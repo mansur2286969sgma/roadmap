@@ -19,7 +19,7 @@ export async function loadTrack(token) {
         `<li class="${i < current ? "done" : i === current ? "current" : ""}"><span class="step-dot">${i < current ? "✓" : i + 1}</span><strong>${statuses[step]}</strong><small>${reached.has(step) ? new Date(reached.get(step)).toLocaleDateString("ru-RU") : "—"}</small></li>`,
     ).join(
       "",
-    )}</ol><div class="track-report"><h3>Ваше сообщение #${report.id}</h3><p>${new Date(report.created_at).toLocaleString("ru-RU")} · серьёзность ${report.severity}/5</p>${report.description ? `<blockquote>${escapeHtml(report.description)}</blockquote>` : ""}</div>${galleryHtml(d.photos, { admin: false })}${reportsHtml(d.reports)}<button type="button" class="button secondary" data-defect="${d.id}">Открыть на карте и в реестре ↗</button></article>`;
+    )}</ol><div class="track-report"><h3>Ваше сообщение #${report.id}</h3><p>${new Date(report.created_at).toLocaleString("ru-RU")} · серьёзность ${report.severity}/5</p>${report.description ? `<blockquote>${escapeHtml(report.description)}</blockquote>` : ""}</div>${galleryHtml(d.photos, { admin: false })}${reportsHtml(d.reports)}<div class="plan-actions"><button type="button" class="button primary" data-focus-defect="${d.id}">Показать на карте ↗</button><button type="button" class="button secondary" data-defect="${d.id}">Карточка дефекта</button></div></article>`;
   } catch (error) {
     body.innerHTML = `<article class="card track-card"><p class="error-text">${escapeHtml(error.message)}</p><a href="#report">Сообщить о дефекте →</a></article>`;
   }
