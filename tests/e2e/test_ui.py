@@ -136,7 +136,7 @@ def test_report_with_photo_gps_ai_and_tracking(page, tmp_path):
     page.wait_for_selector("#report-result:has-text('Фото прикреплено')")
     link = page.input_value(".track-link input")
     assert "#track/" in link
-    assert page.locator("#my-reports li").count() >= 1
+    page.wait_for_selector("#my-reports li")
     page.click("[data-focus-defect]")
     page.wait_for_selector("#view-map.active .leaflet-popup .popup-photo")
     page.goto(BASE)

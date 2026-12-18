@@ -349,6 +349,7 @@ $("#report-form").addEventListener("submit", (event) => {
       defect_type: data.defect_type,
       created_at: new Date().toISOString(),
     });
+    renderMyReports();
     const link = trackUrl(result.tracking_token);
     $("#report-result").className = "form-result success report-success";
     $("#report-result").innerHTML =
@@ -358,7 +359,6 @@ $("#report-form").addEventListener("submit", (event) => {
     clearPhoto();
     invalidatePlan();
     await refresh();
-    renderMyReports();
   });
 });
 
