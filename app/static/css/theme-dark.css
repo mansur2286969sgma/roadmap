@@ -697,6 +697,18 @@
   border-left: 3px solid #b9d39c;
   background: #161715;
 }
+:root[data-theme="dark"] .coords-form input {
+  border: 1px solid #353633;
+  background: #141414;
+}
+:root[data-theme="dark"] .photo-pin img {
+  border: 3px solid #303030;
+  box-shadow: 0 4px 14px #10181455;
+  background: #2c7055;
+}
+:root[data-theme="dark"] .photo-pin::after {
+  border-top: 9px solid #303030;
+}
 
 /* Подложка карты и элементы Leaflet */
 :root[data-theme="dark"] .leaflet-tile-pane {

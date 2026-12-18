@@ -793,3 +793,52 @@ a.button {
     height: 300px;
   }
 }
+
+/* Ввод координат и маркер с фото */
+.coords-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 22px 14px;
+}
+.coords-form .button {
+  min-height: 0;
+  padding: 9px 14px;
+}
+.coords-form input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid #dfe4d9;
+  border-radius: 6px;
+  padding: 9px 12px;
+  font-size: 12.5px;
+  background: #fff;
+  color: var(--ink);
+}
+.photo-pin {
+  background: none;
+  border: 0;
+}
+.photo-pin img {
+  display: block;
+  width: 56px;
+  height: 52px;
+  object-fit: cover;
+  border: 3px solid #fff;
+  border-radius: 10px;
+  box-shadow: 0 4px 14px #0f1d1655;
+  background: #2c7055;
+}
+.photo-pin::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  border: 7px solid transparent;
+  border-top: 9px solid #fff;
+  border-bottom: 0;
+}
+.leaflet-marker-draggable {
+  cursor: grab;
+}

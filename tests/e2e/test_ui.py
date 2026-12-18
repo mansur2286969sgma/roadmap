@@ -160,3 +160,36 @@ def test_theme_toggle_is_remembered(page):
     assert page.evaluate("document.documentElement.dataset.theme") == "dark"
     page.reload()
     assert page.evaluate("document.documentElement.dataset.theme") == "dark"
+
+
+def test_coordinates_input_moves_map_and_marker_can_be_dragged(page, tmp_path):
+    go(page, "report")
+    parsed = page.evaluate(
+        """async () => {
+            const { parseCoordinates } = await import("/static/js/views/report.js");
+            return ["54.8733, 69.15", "54,8733; 69,15", "54.8733° N, 69.15° E", "oops"]
+                .map((text) => parseCoordinates(text));
+        }"""
+    )
+    assert parsed[:3] == [{"lat": 54.8733, "lon": 69.15}] * 3
+    assert parsed[3] is None
+
+    page.fill("#coords-input", "54.8900, 69.1300")
+    page.press("#coords-input", "Enter")
+    assert page.input_value("#report-lat") == "54.890000"
+    marker = page.locator("#report-map .leaflet-marker-icon")
+    box, area = marker.bounding_box(), page.locator("#report-map").bounding_box()
+    assert abs(box["x"] + box["width"] / 2 - (area["x"] + area["width"] / 2)) < 3
+
+    page.set_input_files("#photo-input", photo_with_gps(tmp_path / "road.jpg"))
+    page.wait_for_selector("#report-map .photo-pin img")
+    marker.scroll_into_view_if_needed()
+    box = marker.bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + 25
+    page.mouse.move(x, y)
+    page.mouse.down()
+    for step in range(1, 11):
+        page.mouse.move(x + 12 * step, y + 5 * step)
+    page.mouse.up()
+    assert "передвинут" in page.text_content("#location-source")
+    assert page.input_value("#report-lat") != "54.873333"

@@ -15,6 +15,7 @@ const MY_REPORTS_KEY = "road-priority.my-reports";
 
 let reportMap = undefined;
 let reportMarker = undefined;
+let lastPoint = "";
 let photoBlob = null;
 let previewUrl = null;
 let photoVersion = 0;
@@ -38,9 +39,30 @@ export function initReportMap() {
 function setPoint(lat, lon, source, pan = false) {
   $("#report-lat").value = lat.toFixed(6);
   $("#report-lon").value = lon.toFixed(6);
+  lastPoint = `${$("#report-lat").value},${$("#report-lon").value}`;
   $("#location-source").textContent = source;
   updateReportMarker();
-  if (pan && reportMap) reportMap.setView([lat, lon], 17);
+  if (pan) panTo(lat, lon);
+}
+
+function panTo(lat, lon) {
+  if (reportMap) reportMap.setView([lat, lon], Math.max(reportMap.getZoom(), 16));
+}
+
+/** Marker icon: the photo itself when one is attached, otherwise a plain pin. */
+function markerIcon() {
+  return previewUrl
+    ? L.divIcon({
+        className: "photo-pin",
+        html: `<img src="${previewUrl}" alt="" />`,
+        iconSize: [56, 64],
+        iconAnchor: [28, 64],
+      })
+    : L.divIcon({ className: "report-pin", iconSize: [18, 18], iconAnchor: [9, 9] });
+}
+
+function refreshMarkerIcon() {
+  if (reportMarker) reportMarker.setIcon(markerIcon());
 }
 
 export function updateReportMarker() {
@@ -49,12 +71,44 @@ export function updateReportMarker() {
     lon = Number($("#report-lon").value);
   if (!$("#report-lat").value || !$("#report-lon").value) return;
   if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
-  if (reportMarker) reportMarker.setLatLng([lat, lon]);
-  else
-    reportMarker = L.marker([lat, lon], {
-      icon: L.divIcon({ className: "report-pin", iconSize: [18, 18], iconAnchor: [9, 9] }),
-    }).addTo(reportMap);
+  if (reportMarker) return reportMarker.setLatLng([lat, lon]);
+  reportMarker = L.marker([lat, lon], {
+    icon: markerIcon(),
+    draggable: true,
+    autoPan: true,
+    title: "Перетащите, чтобы уточнить место",
+  }).addTo(reportMap);
+  reportMarker.on("dragend", () => {
+    const { lat: newLat, lng } = reportMarker.getLatLng();
+    setPoint(newLat, lng, "Маркер передвинут вручную");
+  });
 }
+
+/** Parse "54.8733, 69.15", "54,8733; 69,15", "54.8733 69.15" or with N/E/S/W letters. */
+export function parseCoordinates(text) {
+  const source = String(text).trim().toUpperCase();
+  const parts = source.includes(";")
+    ? source.split(";")
+    : (source.match(/-?\d+(?:[.,]\d+)?\s*°?\s*[NSEWСЮВЗ]?/g) ?? []);
+  if (parts.length !== 2) return null;
+  const values = parts.map((part) => {
+    const number = Number(part.match(/-?\d+(?:[.,]\d+)?/)?.[0]?.replace(",", "."));
+    return /[SWЮЗ]/.test(part) ? -Math.abs(number) : number;
+  });
+  let [lat, lon] = values;
+  if (Math.abs(lat) > 90 && Math.abs(lon) <= 90) [lat, lon] = [lon, lat];
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  return { lat, lon };
+}
+
+$("#coords-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const point = parseCoordinates($("#coords-input").value);
+  if (!point)
+    return notice("Не понял координаты. Пример: 54.8733, 69.1500 — сначала широта, потом долгота.");
+  setPoint(point.lat, point.lon, "Координаты введены вручную", true);
+});
 
 $("#btn-geolocate").addEventListener("click", () => {
   if (!navigator.geolocation) return notice("Браузер не поддерживает геолокацию.");
@@ -68,8 +122,14 @@ $("#btn-geolocate").addEventListener("click", () => {
 
 [$("#report-lat"), $("#report-lon")].forEach((el) =>
   el.addEventListener("change", () => {
-    $("#location-source").textContent = "Координаты введены вручную";
-    updateReportMarker();
+    const lat = Number($("#report-lat").value),
+      lon = Number($("#report-lon").value);
+    if (!$("#report-lat").value || !$("#report-lon").value) return;
+    // A blur after the photo's GPS or a drag rewrote the field is not a manual edit.
+    if (`${lat.toFixed(6)},${lon.toFixed(6)}` === lastPoint) return;
+    if (Math.abs(lat) > 90 || Math.abs(lon) > 180)
+      return notice("Координаты вне допустимого диапазона.");
+    setPoint(lat, lon, "Координаты введены вручную", true);
   }),
 );
 
@@ -103,6 +163,7 @@ function showPreview(blob, caption) {
   $("#preview-caption").textContent = caption;
   $("#preview-box").hidden = false;
   $("#dropzone").hidden = true;
+  refreshMarkerIcon();
 }
 
 function clearPhoto() {
@@ -110,6 +171,7 @@ function clearPhoto() {
   photoBlob = null;
   if (previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = null;
+  refreshMarkerIcon();
   $("#preview-box").hidden = true;
   $("#dropzone").hidden = false;
   $("#ai-panel").hidden = true;

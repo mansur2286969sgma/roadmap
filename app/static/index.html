@@ -328,10 +328,21 @@
                   <svg><use href="#i-locate" /></svg>Моё местоположение
                 </button>
               </div>
+              <form id="coords-form" class="coords-form" novalidate>
+                <label class="sr-only" for="coords-input">Координаты</label>
+                <input
+                  id="coords-input"
+                  type="text"
+                  inputmode="decimal"
+                  autocomplete="off"
+                  placeholder="Вставьте координаты, например 54.8733, 69.1500"
+                />
+                <button type="submit" class="button secondary compact-button">Показать</button>
+              </form>
               <div id="report-map" class="report-map"></div>
               <div class="form-map-note">
-                Нажмите на карту, чтобы поставить или передвинуть точку. Повторные сообщения одного
-                типа в пределах 15 м объединяются автоматически.
+                Нажмите на карту или перетащите маркер, чтобы уточнить место. Повторные сообщения
+                одного типа в пределах 15 м объединяются автоматически.
               </div>
             </article>
             <div class="report-side">
