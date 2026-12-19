@@ -73,7 +73,10 @@ export async function refresh() {
         (d, i) =>
           `<button class="urgent-item" data-defect="${d.id}"><span class="urgent-rank">${String(i + 1).padStart(2, "0")}</span><span><strong>${types[d.defect_type]} #${d.id}</strong><small>${d.confirmations_count} сообщ. · серьёзность ${d.max_severity}/5</small></span><span class="urgent-score">${badge(d)}</span></button>`,
       )
-      .join("") || '<p class="empty">Нет дефектов для планирования.</p>';
+      .join("") ||
+    (state.defects.length
+      ? '<p class="empty">Открытых дефектов нет — всё отремонтировано.</p>'
+      : '<p class="empty">Пока ни одного сообщения.<br /><a href="#report">Сообщить о первом дефекте →</a></p>');
   if (!state.map) initMap(stats.map);
   drawMap();
   drawTable();

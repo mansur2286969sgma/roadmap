@@ -50,6 +50,9 @@ export function barList(rows) {
 }
 
 export function renderAnalytics(a) {
+  const empty = a.defects_count === 0;
+  $("#analytics-empty").hidden = !empty;
+  $(".analytics-grid").hidden = empty;
   $("#analytics-kpis").innerHTML = [
     kpi(
       "Открытых дефектов",

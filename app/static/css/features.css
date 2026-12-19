@@ -850,3 +850,21 @@ a.button {
 .no-synthetic .data-footnote {
   justify-content: flex-end;
 }
+
+/* Пустая база */
+.analytics-grid[hidden] {
+  display: none;
+}
+.empty-state {
+  margin-top: 22px;
+  padding: 40px 24px;
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
+.empty-state p {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 0;
+}
