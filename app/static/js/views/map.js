@@ -96,7 +96,9 @@ export function drawMap() {
           ([key, part]) =>
             `<div class="popup-factor"><span>${factors[key]}</span><strong>+${score(part.contribution)}</strong></div>`,
         )
-        .join("")}<button class="popup-button">Объяснение и статус →</button>`;
+        .join(
+          "",
+        )}<div class="popup-subtitle">Опасность типа ×${score(d.type_danger)} уже учтена</div><button class="popup-button">Объяснение и статус →</button>`;
       popup.querySelector("button").addEventListener("click", () => openDefect(d.id));
       const label = `${chosen ? "В плане · " : ""}${types[d.defect_type]} #${d.id} · ${score(d.priority)}`;
       if (d.cover_photo)

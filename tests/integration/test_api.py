@@ -89,7 +89,7 @@ def test_personal_weights_do_not_modify_global_settings(client):
         "/reports", json={**payload(), "severity": 5, "road_class": "local"}
     ).json()
     arterial = client.post(
-        "/reports", json={**payload(), "lat": 54.88, "severity": 1, "road_class": "arterial"}
+        "/reports", json={**payload(), "lat": 54.88, "severity": 3, "road_class": "arterial"}
     ).json()
     original = client.get("/settings/weights").json()
     severity_weights = {"severity": 1, "confirmations": 0, "road_class": 0, "age": 0}
@@ -115,7 +115,7 @@ def test_comparison_and_required_repair_endpoints(client):
         "/plan/required", json={"budget": 500000, "required_defect_id": first["defect_id"]}
     )
     assert required.status_code == 200
-    assert required.json()["priority_delta"] == 0
+    assert required.json()["benefit_delta"] == 0
     assert (
         client.post(
             "/plan/required", json={"budget": 0, "required_defect_id": first["defect_id"]}

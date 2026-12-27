@@ -8,9 +8,14 @@ from app.repositories.defects import rows, weights
 from app.schemas import DefectOutput, Weights
 
 ROAD_FACTOR: dict[str, float] = {"local": 0.25, "main": 0.6, "arterial": 1.0}
+# How dangerous the kind of defect is by itself. Without it a worn marking 5/5 scored the same
+# as a pothole 5/5 at half the price, so the planner bought every marking before the potholes.
+# Expert assumptions, not accident statistics.
+TYPE_DANGER: dict[str, float] = {"pothole": 1.0, "manhole": 1.0, "bump": 0.7, "marking": 0.4}
 
 
 def explain(
+    defect_type: str,
     severity: int,
     confirmations: int,
     road_class: str,
@@ -20,14 +25,20 @@ def explain(
 ) -> tuple[float, dict[str, dict[str, float]]]:
     Weights(**factors)
     days = max(0.0, (now - first_reported_at).total_seconds() / 86400)
+    danger = TYPE_DANGER[defect_type]
     normalized = {
         "severity": severity / 5,
         "confirmations": min(1.0, log1p(confirmations) / log1p(100)),
         "road_class": ROAD_FACTOR[road_class],
         "age": 1 - exp(-days / 30),
     }
+    # The multiplier goes into every factor, so contributions still add up to the priority.
     explanation = {
-        key: {"normalized": value, "weight": factors[key], "contribution": value * factors[key]}
+        key: {
+            "normalized": value * danger,
+            "weight": factors[key],
+            "contribution": value * danger * factors[key],
+        }
         for key, value in normalized.items()
     }
     return sum(item["contribution"] for item in explanation.values()), explanation
@@ -37,6 +48,7 @@ def serialize(
     defect: Defect, lat: float, lon: float, cost: int, factors: dict[str, float], now: datetime
 ) -> dict:
     score, explanation = explain(
+        defect.defect_type,
         defect.max_severity,
         defect.confirmations_count,
         defect.road_class,
@@ -57,6 +69,7 @@ def serialize(
         updated_at=defect.updated_at,
         estimated_cost=cost,
         priority=score,
+        type_danger=TYPE_DANGER[defect.defect_type],
         explanation=explanation,
     ).model_dump()
 

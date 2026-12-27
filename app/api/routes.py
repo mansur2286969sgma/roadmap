@@ -266,7 +266,7 @@ def stats(db: DB) -> dict:
 
 @router.get("/analytics")
 def analytics(db: DB) -> dict:
-    dates = [created.date() for created in db.scalars(select(Report.created_at))]
+    dates = [created.astimezone(UTC).date() for created in db.scalars(select(Report.created_at))]
     return summarize(ranked(db), dates, today=datetime.now(UTC).date())
 
 

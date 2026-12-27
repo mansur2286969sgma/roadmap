@@ -101,6 +101,7 @@ class DefectOutput(BaseModel):
     updated_at: datetime
     estimated_cost: int
     priority: float
+    type_danger: float
     explanation: dict[str, Contribution]
     cover_photo: str | None = None
 
@@ -162,7 +163,7 @@ class PlanOutput(BaseModel):
     budget: int
     spent: int
     remaining: int
-    total_priority: float
+    total_benefit: float
     selected: list[DefectOutput]
     rejected: list[RejectedDefect]
     cost_unit: int
@@ -188,7 +189,7 @@ class PlanComparison(BaseModel):
     alternative: PlanOutput
     added_ids: list[int]
     removed_ids: list[int]
-    priority_delta: float
+    benefit_delta: float
     spent_delta: int
     repairs_delta: int
 

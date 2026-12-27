@@ -122,7 +122,7 @@ export function applyScenario(weights, name, presetKey = "") {
   $$("[data-scenario]").forEach((button) =>
     button.classList.toggle("selected", button.dataset.scenario === presetKey),
   );
-  $("#scenario-caption").textContent = `Сценарий: ${name}. Максимум суммарного приоритета.`;
+  $("#scenario-caption").textContent = `Сценарий: ${name}. Польза = приоритет × серьёзность.`;
   $("#weights-message").textContent =
     "Применено только к вашим расчётам. Общие настройки не изменены.";
   invalidatePlan();

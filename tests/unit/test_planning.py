@@ -14,7 +14,7 @@ def test_greedy_counterexample():
     result = optimize([item(1, 6, 0.9), item(2, 5, 0.8), item(3, 5, 0.8)], 10)
     assert {d["id"] for d in result["selected"]} == {2, 3}
     assert result["spent"] == 10
-    assert result["total_priority"] == pytest.approx(1.6)
+    assert result["total_benefit"] == pytest.approx(1.6)
 
 
 @pytest.mark.parametrize("budget", [0, 1, 4])
@@ -39,7 +39,7 @@ def test_exact_against_brute_force():
             if sum(d["estimated_cost"] for i, d in enumerate(items) if mask & (1 << i)) <= budget
         )
         plan = optimize(items, budget)
-        assert plan["total_priority"] == pytest.approx(best)
+        assert plan["total_benefit"] == pytest.approx(best)
         assert plan["spent"] <= budget
         assert len({d["id"] for d in plan["selected"]}) == len(plan["selected"])
 
@@ -82,12 +82,12 @@ def test_budget_comparison_reports_replacements_not_only_additions():
     result = compare_budgets(items, 6, 10)
     assert result["added_ids"] == [2, 3]
     assert result["removed_ids"] == [1]
-    assert result["priority_delta"] == pytest.approx(0.7)
+    assert result["benefit_delta"] == pytest.approx(0.7)
     assert result["spent_delta"] == 4
     assert result["repairs_delta"] == 1
     reverse = compare_budgets(items, 10, 0)
     assert reverse["alternative"]["selected"] == []
-    assert reverse["priority_delta"] == pytest.approx(-1.6)
+    assert reverse["benefit_delta"] == pytest.approx(-1.6)
 
 
 def test_required_repair_explains_lost_priority_and_budget():
@@ -98,7 +98,7 @@ def test_required_repair_explains_lost_priority_and_budget():
     assert result["alternative"]["spent"] == 6
     assert result["alternative"]["remaining"] == 4
     assert result["alternative"]["budget"] == 10
-    assert result["priority_delta"] == pytest.approx(-0.7)
+    assert result["benefit_delta"] == pytest.approx(-0.7)
     assert all(r["reason_code"] == "required_repair" for r in result["alternative"]["rejected"])
     unchanged = require_repair(items, 10, 2)
     assert unchanged["added_ids"] == unchanged["removed_ids"] == []
@@ -130,6 +130,14 @@ def test_required_repair_matches_constrained_brute_force():
         )
         result = require_repair(items, budget, 0)["alternative"]
         assert any(d["id"] == 0 for d in result["selected"])
-        assert result["total_priority"] == pytest.approx(expected)
+        assert result["total_benefit"] == pytest.approx(expected)
         assert result["spent"] + result["remaining"] == budget
         assert len(result["selected"]) + len(result["rejected"]) == len(items)
+
+
+def test_one_dangerous_repair_beats_many_tiny_ones_for_the_same_money():
+    dangerous = {**item(1, 150_000, 0.7), "max_severity": 5}
+    tiny = [{**item(i, 30_000, 0.35), "max_severity": 1} for i in range(2, 7)]
+    plan = optimize([dangerous, *tiny], 150_000)
+    assert [d["id"] for d in plan["selected"]] == [1]
+    assert plan["total_benefit"] == pytest.approx(0.7)

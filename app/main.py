@@ -13,7 +13,7 @@ from app.database import SessionLocal
 app = FastAPI(
     title="Road Priority · Петропавловск",
     version="1.0.0",
-    description="Система поддержки решений. Стоимости и демо-данные синтетические.",
+    description="Система поддержки решений. Стоимости ремонта условные.",
 )
 app.include_router(router)
 STATIC = Path(__file__).parent / "static"

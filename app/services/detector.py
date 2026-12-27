@@ -12,8 +12,9 @@ import httpx
 
 from app.schemas import DefectType
 
+# The key is a secret: it lives only in .env. Without it the site works, photo recognition is off.
+ROBOFLOW_API_KEY = os.getenv("ROBOFLOW_API_KEY", "").strip()
 # ``or`` keeps the defaults when Compose passes an empty variable.
-ROBOFLOW_API_KEY = os.getenv("ROBOFLOW_API_KEY") or "qtJQlngbQyX9tcWY0j0r"
 WORKSPACE_NAME = os.getenv("ROBOFLOW_WORKSPACE") or "mansur2286969sgmas-workspace"
 WORKFLOW_ID = os.getenv("ROBOFLOW_WORKFLOW_ID") or "road-hazard-detection-starter-1794400535881"
 TIMEOUT_SECONDS = 45.0
@@ -125,6 +126,8 @@ def parse_response(data: Any) -> dict[str, Any]:
 
 def analyze_road_image(image_bytes: bytes) -> dict[str, Any]:
     """Send an image to the Roboflow Workflow API and return parsed defects."""
+    if not ROBOFLOW_API_KEY:
+        raise DetectorError("Распознавание фото не настроено. Выберите тип и серьёзность вручную")
     payload = {
         "api_key": ROBOFLOW_API_KEY,
         "use_cache": True,

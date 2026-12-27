@@ -23,7 +23,7 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: postgresql+psycopg://road:${DB_PASSWORD}@db:5432/road_priority
-      AUTO_SEED: ${AUTO_SEED:-true}
+      AUTO_SEED: ${AUTO_SEED:-false}
       ADMIN_TOKEN: ${ADMIN_TOKEN:?Set ADMIN_TOKEN in .env}
       DETECT_LIMIT_PER_HOUR: ${DETECT_LIMIT_PER_HOUR:-10}
       REPORT_LIMIT_PER_HOUR: ${REPORT_LIMIT_PER_HOUR:-60}

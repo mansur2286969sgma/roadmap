@@ -4,6 +4,15 @@ from math import gcd
 from app.schemas import Weights
 
 
+def benefit(defect: dict) -> float:
+    """What one repair is worth to the planner: priority × severity share.
+
+    Repair cost grows with severity. With priority alone two tiny 1/5 pits beat one dangerous 5/5
+    pit for the same money, so budgets went to the least harmful defects.
+    """
+    return defect["priority"] * defect.get("max_severity", 5) / 5
+
+
 def optimize(items: list[dict], budget: int) -> dict:
     """Exact 0/1 dynamic programming, reduced by the GCD of integer costs."""
     if budget < 0:
@@ -23,7 +32,7 @@ def optimize(items: list[dict], budget: int) -> dict:
         values = [0.0] * (capacity + 1)
         decisions: list[bytearray] = []
         for item in affordable:
-            cost, value = item["estimated_cost"] // unit, item["priority"]
+            cost, value = item["estimated_cost"] // unit, benefit(item)
             take = bytearray(capacity + 1)
             for room in range(capacity, cost - 1, -1):
                 candidate = values[room - cost] + value
@@ -51,7 +60,7 @@ def optimize(items: list[dict], budget: int) -> dict:
             reason, code = "Стоимость превышает весь бюджет", "over_budget"
         else:
             reason, code = (
-                "Другой набор даёт не меньший суммарный приоритет в этом бюджете",
+                "Другой набор даёт не меньшую пользу в этом бюджете",
                 "not_optimal",
             )
         rejected.append({"defect": d, "reason": reason, "reason_code": code})
@@ -60,7 +69,7 @@ def optimize(items: list[dict], budget: int) -> dict:
         "budget": budget,
         "spent": spent,
         "remaining": budget - spent,
-        "total_priority": sum(d["priority"] for d in selected),
+        "total_benefit": sum(benefit(d) for d in selected),
         "selected": selected,
         "rejected": rejected,
         "cost_unit": 1000,
@@ -121,7 +130,7 @@ def compare_results(baseline: dict, alternative: dict) -> dict:
         "alternative": alternative,
         "added_ids": sorted(changed - original),
         "removed_ids": sorted(original - changed),
-        "priority_delta": alternative["total_priority"] - baseline["total_priority"],
+        "benefit_delta": alternative["total_benefit"] - baseline["total_benefit"],
         "spent_delta": alternative["spent"] - baseline["spent"],
         "repairs_delta": len(changed) - len(original),
     }
@@ -154,7 +163,7 @@ def require_repair(items: list[dict], budget: int, required_defect_id: int) -> d
             [*alternative["selected"], required], key=lambda d: (-d["priority"], d["id"])
         )
         alternative["spent"] += required["estimated_cost"]
-        alternative["total_priority"] += required["priority"]
+        alternative["total_benefit"] += benefit(required)
         # Remaining money is unchanged after accounting for the reserved repair.
         for rejected in alternative["rejected"]:
             if (

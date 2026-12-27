@@ -104,6 +104,7 @@ def test_analyze_falls_back_to_legacy_url(monkeypatch):
             return httpx.Response(404)
         return httpx.Response(200, json=WORKFLOW_RESPONSE)
 
+    monkeypatch.setattr(detector, "ROBOFLOW_API_KEY", "test-key")
     monkeypatch.setattr(detector.httpx, "Client", _client_with(handler))
     result = detector.analyze_road_image(b"image")
     assert len(result["defects"]) == 2
@@ -120,6 +121,17 @@ def test_analyze_falls_back_to_legacy_url(monkeypatch):
     ],
 )
 def test_analyze_wraps_network_errors(monkeypatch, handler, message):
+    monkeypatch.setattr(detector, "ROBOFLOW_API_KEY", "test-key")
     monkeypatch.setattr(detector.httpx, "Client", _client_with(handler))
     with pytest.raises(DetectorError, match=message):
         detector.analyze_road_image(b"image")
+
+
+def test_missing_key_is_explained_and_nothing_is_sent(monkeypatch):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("no request without a key")
+
+    monkeypatch.setattr(detector, "ROBOFLOW_API_KEY", "")
+    monkeypatch.setattr(detector.httpx, "Client", forbidden)
+    with pytest.raises(DetectorError, match="не настроено"):
+        detector.analyze_road_image(b"jpg")

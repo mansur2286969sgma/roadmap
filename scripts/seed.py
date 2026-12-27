@@ -10,7 +10,7 @@ from app.config import settings
 from app.database import SessionLocal
 from app.models import Defect, Report
 from app.schemas import ReportInput
-from app.services.demo import demo_cleared, mark_demo_cleared
+from app.services.demo import clear_synthetic, demo_cleared, mark_demo_cleared
 from app.services.reports import change_status, create_report
 from app.services.validation import parse_bbox
 
@@ -89,11 +89,20 @@ def main() -> None:
     parser.add_argument(
         "--if-empty",
         action="store_true",
-        help="Never overwrite existing reports (also the default)",
+        help="Container start: seed only with AUTO_SEED=true, otherwise remove demo data",
     )
     args = parser.parse_args()
     if args.if_empty:
         if not settings.auto_seed:
+            # Only real reports belong on the site: drop demo data left from earlier versions.
+            with SessionLocal() as session:
+                cleared_by_hand = demo_cleared(session)
+                removed = clear_synthetic(session)["reports_removed"]
+                # Keep AUTO_SEED=true able to bring the demo back later.
+                mark_demo_cleared(session, cleared_by_hand)
+                session.commit()
+            if removed:
+                print(f"Removed {removed} synthetic demo reports.")
             return
         with SessionLocal() as session:
             if demo_cleared(session):
