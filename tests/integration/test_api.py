@@ -207,3 +207,37 @@ def test_rate_limit_returns_429(client, monkeypatch):
         assert int(blocked.headers["retry-after"]) > 0
     finally:
         limiter.reset()
+
+
+def test_area_changes_cost_and_person_beats_photo(client):
+    photo = {**payload(), "area_m2": 4, "area_source": "photo"}
+    defect_id = client.post("/reports", json=photo).json()["defect_id"]
+    detail = client.get(f"/defects/{defect_id}").json()
+    assert (detail["area_m2"], detail["area_source"]) == (4, "photo")
+    quote = client.get("/estimate?defect_type=pothole&severity=4&area_m2=4&area_source=photo")
+    assert quote.json() == {k: detail[k] for k in ("estimated_cost", "cost_low", "cost_high")}
+    client.post("/reports", json={**payload(), "area_m2": 1})
+    detail = client.get(f"/defects/{defect_id}").json()
+    assert (detail["area_m2"], detail["area_source"]) == (1, "manual")
+    assert client.post("/reports", json={**payload(), "area_m2": 0}).status_code == 422
+    assert client.get("/estimate?defect_type=pothole&severity=4&area_m2=nan").status_code == 422
+    assert "Площадь" in client.get("/defects/export.csv").text
+
+
+def test_rates_change_cost_and_need_admin(client, monkeypatch):
+    rates = client.get("/settings/rates").json()
+    url = "/estimate?defect_type=pothole&severity=3&area_m2=10"
+    before = client.get(url).json()["estimated_cost"]
+    rates["per_m2"]["pothole"] *= 2
+    assert client.put("/settings/rates", json=rates).status_code == 200
+    assert client.get(url).json()["estimated_cost"] > before
+    assert client.put("/settings/rates", json={"callout": 1, "per_m2": {}}).status_code == 422
+    monkeypatch.setattr("app.security.settings.admin_token", "secret")
+    assert client.put("/settings/rates", json=rates).status_code == 401
+
+
+def test_road_condition_endpoint(client):
+    assert client.get("/road-condition").json()["zones"] == []
+    client.post("/reports", json=payload())
+    zone = client.get("/road-condition").json()["zones"][0]
+    assert zone["open_count"] == 1 and zone["score"] < 100

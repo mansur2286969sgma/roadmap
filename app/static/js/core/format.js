@@ -44,6 +44,23 @@ export const decimal = new Intl.NumberFormat("ru-RU", {
 
 export const money = (n) => `${number.format(n)} ₸`;
 
+/** "от 45 000 до 165 000 ₸" */
+export const moneyRange = (d) => `от ${number.format(d.cost_low)} до ${money(d.cost_high)}`;
+
+export const areaText = (d) =>
+  d.area_m2 == null
+    ? "Площадь не указана, цена взята из таблицы"
+    : `Площадь ${d.area_m2.toLocaleString("ru-RU")} м² (${d.area_source === "photo" ? "оценка по фото" : "со слов автора"})`;
+
+/** Road condition grades, best to worst. */
+export const gradeColors = {
+  A: "#3f8f63",
+  B: "#8fae4d",
+  C: "#d6a052",
+  D: "#ca6651",
+  E: "#9e3b2c",
+};
+
 export const score = (n) => decimal.format(n);
 
 export const level = (n) => (n >= 0.65 ? "high" : n >= 0.4 ? "medium" : "low");

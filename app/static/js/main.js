@@ -6,7 +6,7 @@ import { state } from "./core/state.js";
 import { notice } from "./core/ui.js";
 import { loadAnalytics } from "./views/analytics.js";
 import { openDefect } from "./views/defect.js";
-import { drawMap, initMap, setMapLayer } from "./views/map.js";
+import { drawMap, focusZone, initMap, setMapLayer } from "./views/map.js";
 import { exportPlan, invalidatePlan, updateRequiredOptions } from "./views/planner.js";
 import { drawTable } from "./views/priorities.js";
 import { initReportMap } from "./views/report.js";
@@ -48,8 +48,13 @@ export function showView(route) {
 }
 
 export async function refresh() {
-  const [stats, items] = await Promise.all([api("/stats"), api("/defects")]);
+  const [stats, items, condition] = await Promise.all([
+    api("/stats"),
+    api("/defects"),
+    api("/road-condition"),
+  ]);
   state.defects = items;
+  state.condition = condition;
   state.adminRequired = Boolean(stats.admin_required);
   document.documentElement.classList.toggle("no-synthetic", !stats.synthetic_data_present);
   $("#stat-reports").textContent = number.format(stats.reports_count);
@@ -127,6 +132,8 @@ export async function start() {
 document.addEventListener("click", (event) => {
   const layer = event.target.closest("[data-layer]");
   if (layer) setMapLayer(layer.dataset.layer);
+  const zone = event.target.closest("[data-zone]");
+  if (zone) focusZone(Number(zone.dataset.zone));
   const sort = event.target.closest("[data-sort]");
   if (sort) {
     const key = sort.dataset.sort;

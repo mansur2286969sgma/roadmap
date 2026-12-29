@@ -25,6 +25,11 @@ class Status(StrEnum):
     fixed = "fixed"
 
 
+class AreaSource(StrEnum):
+    photo = "photo"
+    manual = "manual"
+
+
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
@@ -36,6 +41,8 @@ class ReportInput(StrictModel):
     severity: int = Field(ge=1, le=5, strict=True)
     road_class: RoadClass
     description: str | None = Field(default=None, max_length=500)
+    area_m2: float | None = Field(default=None, gt=0, le=100)
+    area_source: AreaSource = AreaSource.manual
 
 
 class StatusInput(StrictModel):
@@ -55,6 +62,19 @@ class Weights(StrictModel):
     def valid_sum(self):
         if abs(sum(self.model_dump().values()) - 1) > 1e-6:
             raise ValueError("Сумма весов должна равняться 1")
+        return self
+
+
+class Rates(StrictModel):
+    """Conditional repair rates in tenge. Manholes are priced per piece, not per area."""
+
+    callout: int = Field(ge=0, le=10_000_000)
+    per_m2: dict[Literal["pothole", "bump", "marking"], Annotated[int, Field(gt=0, le=1_000_000)]]
+
+    @model_validator(mode="after")
+    def all_types(self):
+        if len(self.per_m2) != 3:
+            raise ValueError("Нужны расценки для ям, кочек и разметки")
         return self
 
 
@@ -100,10 +120,20 @@ class DefectOutput(BaseModel):
     first_reported_at: datetime
     updated_at: datetime
     estimated_cost: int
+    cost_low: int
+    cost_high: int
+    area_m2: float | None = None
+    area_source: AreaSource | None = None
     priority: float
     type_danger: float
     explanation: dict[str, Contribution]
     cover_photo: str | None = None
+
+
+class CostEstimate(BaseModel):
+    estimated_cost: int
+    cost_low: int
+    cost_high: int
 
 
 class ReportCreated(BaseModel):

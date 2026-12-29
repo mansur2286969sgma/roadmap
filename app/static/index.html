@@ -217,7 +217,8 @@
                 </select>
                 <div class="segmented layer-switch" role="group" aria-label="Вид карты">
                   <button class="selected" data-layer="points" aria-pressed="true">Точки</button
-                  ><button data-layer="heat" aria-pressed="false">Тепловая карта</button>
+                  ><button data-layer="heat" aria-pressed="false">Тепловая карта</button
+                  ><button data-layer="condition" aria-pressed="false">Состояние</button>
                 </div>
               </div>
               <div class="map-wrap">
@@ -387,6 +388,19 @@
                 <div class="range-labels">
                   <span>Небольшой дефект</span><span>Сильное повреждение</span>
                 </div>
+                <label id="area-field"
+                  >Площадь, м² <span class="muted">необязательно</span
+                  ><span id="ai-area-hint" class="ai-hint" hidden>ИИ</span
+                  ><input
+                    type="number"
+                    name="area_m2"
+                    id="report-area"
+                    min="0.1"
+                    max="100"
+                    step="0.1"
+                    placeholder="Например: 1.5"
+                /></label>
+                <div class="cost-preview" id="cost-preview" role="status" hidden></div>
                 <label
                   >Класс дороги<select name="road_class">
                     <option value="local">Местная — двор, небольшая улица</option>
@@ -703,6 +717,16 @@
             <a class="button primary" href="#report">Сообщить о дефекте</a>
           </div>
           <div class="analytics-grid">
+            <article class="card chart-card chart-wide">
+              <div class="card-header">
+                <div>
+                  <div class="eyebrow">ИНДЕКС СОСТОЯНИЯ</div>
+                  <h2>Худшие участки города</h2>
+                </div>
+                <span class="muted" id="condition-average"></span>
+              </div>
+              <div class="chart-body" id="condition-list"></div>
+            </article>
             <article class="card chart-card chart-wide">
               <div class="card-header">
                 <div>

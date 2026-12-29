@@ -868,3 +868,82 @@ a.button {
   font-size: 13px;
   margin: 0;
 }
+
+/* Смета и индекс состояния */
+.cost-preview {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  align-items: baseline;
+  margin: 4px 0 18px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #f0f4ea;
+  color: var(--ink);
+  font-size: 12px;
+}
+.cost-preview[hidden],
+#area-field[hidden] {
+  display: none;
+}
+.cost-preview strong {
+  font-size: 16px;
+}
+.cost-preview small {
+  grid-column: 1 / -1;
+  color: var(--muted);
+}
+.grade-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: #fff;
+  font-weight: 700;
+  font-size: 13px;
+}
+.grade-A {
+  background: #3f8f63;
+}
+.grade-B {
+  background: #6f8c33;
+}
+.grade-C {
+  background: #a87420;
+}
+.grade-D {
+  background: #ca6651;
+}
+.grade-E {
+  background: #9e3b2c;
+}
+.zone-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 14px;
+  align-items: center;
+  padding: 11px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: var(--ink);
+  text-align: left;
+}
+.zone-row strong,
+.zone-row small {
+  display: block;
+}
+.zone-row strong {
+  font-size: 13px;
+}
+.zone-row small,
+.zone-note {
+  color: var(--muted);
+  font-size: 12px;
+}
+.zone-link {
+  color: var(--green);
+  font-size: 12px;
+}

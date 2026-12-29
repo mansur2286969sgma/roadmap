@@ -1,6 +1,17 @@
 /** City map: markers, heatmap layer and plan overlay. */
 import { $, $$ } from "../core/dom.js";
-import { badge, factors, level, number, roads, score, statuses, types } from "../core/format.js";
+import {
+  badge,
+  factors,
+  gradeColors,
+  level,
+  money,
+  number,
+  roads,
+  score,
+  statuses,
+  types,
+} from "../core/format.js";
 import { state } from "../core/state.js";
 import { notice } from "../core/ui.js";
 import { showView } from "../main.js";
@@ -12,6 +23,8 @@ const markersById = new Map();
 let mapLayer = "points";
 
 let heatLayer = null;
+
+let zoneLayer = null;
 
 export function initMap(config) {
   if (!window.L) {
@@ -46,15 +59,27 @@ export function drawMap() {
   $("#map-count").textContent = planIds
     ? `${visible.length} на карте · ${planIds.size} в плане`
     : `${number.format(visible.length)} дефектов на карте`;
+  const showZones = mapLayer === "condition" && !planIds;
+  if (showZones)
+    $("#map-count").textContent = `Участков с сообщениями: ${state.condition?.zones.length ?? 0}`;
   $(".map-card .map-footer").innerHTML = planIds
     ? '<span>План ремонтов</span><span><i class="dot low"></i>Выбранные</span><span><i class="dot muted-dot"></i>Остальные</span><span class="map-hint">Нажмите на точку для объяснения</span>'
-    : mapLayer === "heat"
-      ? '<span>Плотность</span><span class="heat-legend" aria-hidden="true"></span><span>от низкой к высокой, с учётом приоритета</span><span class="map-hint">Открытые дефекты</span>'
-      : '<span>Приоритет</span><span><i class="dot low"></i>Низкий</span><span><i class="dot medium"></i>Средний</span><span><i class="dot high"></i>Высокий</span><span class="map-hint">Нажмите на точку для объяснения</span>';
+    : showZones
+      ? `<span>Состояние</span>${Object.entries(gradeColors)
+          .map(
+            ([name, color]) =>
+              `<span><i class="dot" style="background:${color}"></i>${name}</span>`,
+          )
+          .join("")}<span class="map-hint">Квадраты 500 м. Нет цвета — нет сообщений</span>`
+      : mapLayer === "heat"
+        ? '<span>Плотность</span><span class="heat-legend" aria-hidden="true"></span><span>от низкой к высокой, с учётом приоритета</span><span class="map-hint">Открытые дефекты</span>'
+        : '<span>Приоритет</span><span><i class="dot low"></i>Низкий</span><span><i class="dot medium"></i>Средний</span><span><i class="dot high"></i>Высокий</span><span class="map-hint">Нажмите на точку для объяснения</span>';
   if (!markerLayer) return;
   markerLayer.clearLayers();
   markersById.clear();
   drawHeat(visible);
+  drawZones(showZones);
+  if (showZones) return;
   if (mapLayer === "heat" && !planIds) return;
   const overrides = new Map(
     state.mapPlan
@@ -149,6 +174,44 @@ export function drawHeat(visible) {
   if (!state.map.hasLayer(heatLayer)) heatLayer.addTo(state.map);
 }
 
+/** Squares coloured by the condition index. They ignore the type and status filters. */
+function drawZones(show) {
+  zoneLayer?.remove();
+  zoneLayer = null;
+  if (!show || !state.condition) return;
+  zoneLayer = L.layerGroup(
+    state.condition.zones.map((z) =>
+      L.rectangle(zoneBounds(z), {
+        color: gradeColors[z.grade],
+        weight: 1.5,
+        fillOpacity: 0.45,
+      }).bindPopup(
+        `<div class="popup-header"><strong>Участок №${z.rank}</strong><span class="grade-badge grade-${z.grade}">${z.grade}</span></div><div class="popup-subtitle">Индекс ${Math.round(z.score)} из 100</div><div class="popup-factor"><span>Не устранено</span><strong>${z.open_count}</strong></div><div class="popup-factor"><span>Устранено</span><strong>${z.fixed_count}</strong></div><div class="popup-factor"><span>Ремонт, оценка</span><strong>${money(z.repair_cost)}</strong></div>`,
+      ),
+    ),
+  ).addTo(state.map);
+}
+
+const zoneBounds = ({ bbox: [west, south, east, north] }) => [
+  [south, west],
+  [north, east],
+];
+
+/** Show one square of the condition layer on the city map. */
+export function focusZone(rank) {
+  const index = state.condition?.zones.findIndex((z) => z.rank === rank) ?? -1;
+  if (index < 0 || !state.map) return;
+  if (state.mapPlan) $("#clear-map-plan").click();
+  setMapLayer("condition");
+  showView("map");
+  requestAnimationFrame(() => {
+    $(".map-card").scrollIntoView({ block: "start", behavior: "instant" });
+    state.map.invalidateSize();
+    state.map.fitBounds(zoneBounds(state.condition.zones[index]), { maxZoom: 15, animate: false });
+    zoneLayer.getLayers()[index].openPopup();
+  });
+}
+
 export function setMapLayer(layer) {
   mapLayer = layer;
   $$("[data-layer]").forEach((button) => {
@@ -167,7 +230,7 @@ export function focusDefect(id) {
   $$("[data-kind]").forEach((b) => b.classList.toggle("selected", b.dataset.kind === ""));
   $("#map-status").value = "";
   if ($("#map-plan-only")) $("#map-plan-only").checked = false;
-  if (mapLayer === "heat") setMapLayer("points");
+  if (mapLayer !== "points") setMapLayer("points");
   else drawMap();
   showView("map");
   requestAnimationFrame(() => {

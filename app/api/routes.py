@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from secrets import compare_digest
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -11,9 +11,11 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_session
 from app.models import AppSetting, Photo, Report
-from app.repositories.defects import history, weights
+from app.repositories.defects import history, rates, table_cost, weights
 from app.schemas import (
+    AreaSource,
     CompareInput,
+    CostEstimate,
     DefectDetail,
     DefectOutput,
     DefectType,
@@ -22,6 +24,7 @@ from app.schemas import (
     PlanComparison,
     PlanInput,
     PlanOutput,
+    Rates,
     ReportCreated,
     ReportInput,
     RequiredRepairInput,
@@ -37,6 +40,8 @@ from app.schemas import (
 from app.security import is_admin, rate_limit, require_admin
 from app.services import photos
 from app.services.analytics import summarize
+from app.services.condition import road_condition
+from app.services.costs import estimate
 from app.services.detector import DetectorError, analyze_road_image, validate_image
 from app.services.export import defects_csv
 from app.services.planning import compare_budgets, optimize, require_repair, sensitivity
@@ -219,6 +224,44 @@ def put_weights(data: Weights, db: DB) -> dict[str, float]:
     return setting.value
 
 
+@router.get("/settings/rates", response_model=Rates)
+def get_rates(db: DB) -> Rates:
+    return rates(db)
+
+
+@router.put("/settings/rates", response_model=Rates, dependencies=[Admin])
+def put_rates(data: Rates, db: DB) -> dict:
+    setting = db.get(AppSetting, "repair_rates", with_for_update=True)
+    setting.value = data.model_dump()
+    db.commit()
+    return setting.value
+
+
+@router.get("/estimate", response_model=CostEstimate)
+def get_estimate(
+    db: DB,
+    defect_type: DefectType,
+    severity: Annotated[int, Query(ge=1, le=5)],
+    area_m2: Annotated[float | None, Query(gt=0, le=100, allow_inf_nan=False)] = None,
+    area_source: AreaSource = AreaSource.manual,
+) -> dict:
+    """Предварительная смета до отправки сообщения."""
+    return estimate(
+        defect_type.value,
+        severity,
+        table_cost(db, defect_type.value, severity),
+        rates(db),
+        area_m2,
+        area_source.value,
+    )
+
+
+@router.get("/road-condition")
+def get_road_condition(db: DB) -> dict:
+    """Индекс состояния 0–100 по квадратам 500 м, худшие первыми."""
+    return road_condition(ranked(db), settings.map_lat)
+
+
 @router.post("/plan", response_model=PlanOutput)
 def plan(data: PlanInput, db: DB) -> dict:
     return optimize(
@@ -302,6 +345,8 @@ async def detect_and_report(
                 defect_type=item["defect_type"],
                 severity=item["severity"],
                 road_class=road_class,
+                area_m2=item.get("area_m2"),
+                area_source=AreaSource.photo,
                 description=f"Auto-detected by AI (confidence: {item['confidence']:.2f})",
             ),
         )

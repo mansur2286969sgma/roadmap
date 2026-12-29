@@ -1,7 +1,7 @@
 /** Report form: optional photo with AI suggestion, GPS from the photo, map point, tracking link. */
 import { api, apiForm } from "../core/api.js";
 import { $, escapeHtml } from "../core/dom.js";
-import { level, statuses, types } from "../core/format.js";
+import { level, money, moneyRange, statuses, types } from "../core/format.js";
 import { downscale, readGps } from "../core/image.js";
 import { state } from "../core/state.js";
 import { busy, notice } from "../core/ui.js";
@@ -19,7 +19,9 @@ let lastPoint = "";
 let photoBlob = null;
 let previewUrl = null;
 let photoVersion = 0;
-let userTouched = { type: false, severity: false };
+let userTouched = { type: false, severity: false, area: false };
+let quoteVersion = 0;
+let quoteTimer = 0;
 
 // --- Map point ---
 
@@ -33,6 +35,7 @@ export function initReportMap() {
     );
   }
   requestAnimationFrame(() => reportMap.invalidateSize());
+  updateQuote();
   renderMyReports();
 }
 
@@ -149,6 +152,7 @@ async function handlePhoto(file) {
   }
   if (version !== photoVersion) return;
   photoBlob = blob;
+  clearPhotoArea();
   showPreview(blob, `${file.name} · подготовлено ${(blob.size / 1024).toFixed(0)} КБ`);
   if (gps) setPoint(gps.lat, gps.lon, "📍 Координаты взяты из GPS фото", true);
   else if (!$("#report-lat").value)
@@ -177,6 +181,7 @@ function clearPhoto() {
   $("#ai-panel").hidden = true;
   $("#photo-input").value = "";
   $("#ai-type-hint").hidden = $("#ai-severity-hint").hidden = true;
+  clearPhotoArea();
 }
 
 async function analyze(blob, version) {
@@ -225,7 +230,61 @@ function renderDetections(found) {
     $("#severity-value").textContent = best.severity + " из 5";
     $("#ai-severity-hint").hidden = false;
   }
+  if (!userTouched.area && best.area_m2 && $("#report-type").value === best.defect_type) {
+    $("#report-area").value = best.area_m2;
+    $("#ai-area-hint").hidden = false;
+  }
+  updateQuote();
 }
+
+/** Drop a size guessed from a photo; a size typed by the person stays. */
+function clearPhotoArea() {
+  if (!userTouched.area) $("#report-area").value = "";
+  $("#ai-area-hint").hidden = true;
+  updateQuote();
+}
+
+// --- Repair cost preview ---
+
+const areaValue = () => {
+  const area = $("#report-area");
+  return $("#report-type").value !== "manhole" && area.value && area.validity.valid
+    ? Number(area.value)
+    : null;
+};
+const areaSource = () => (userTouched.area ? "manual" : "photo");
+
+function updateQuote() {
+  $("#area-field").hidden = $("#report-type").value === "manhole";
+  const version = ++quoteVersion;
+  clearTimeout(quoteTimer);
+  quoteTimer = setTimeout(async () => {
+    const box = $("#cost-preview");
+    const query = new URLSearchParams({
+      defect_type: $("#report-type").value,
+      severity: $("#severity").value,
+    });
+    const area = areaValue();
+    if (area) {
+      query.set("area_m2", area);
+      query.set("area_source", areaSource());
+    }
+    try {
+      const quote = await api(`/estimate?${query}`);
+      if (version !== quoteVersion) return;
+      box.innerHTML = `<span>Примерный ремонт</span><strong>≈ ${money(quote.estimated_cost)}</strong><small>${moneyRange(quote)} · условные расценки, не смета</small>`;
+      box.hidden = false;
+    } catch {
+      if (version === quoteVersion) box.hidden = true;
+    }
+  }, 250);
+}
+
+$("#report-area").addEventListener("input", () => {
+  userTouched.area = $("#report-area").value !== "";
+  $("#ai-area-hint").hidden = true;
+  updateQuote();
+});
 
 async function loadSample() {
   try {
@@ -273,10 +332,12 @@ $("#severity").addEventListener("input", (event) => {
   userTouched.severity = true;
   $("#ai-severity-hint").hidden = true;
   $("#severity-value").textContent = event.target.value + " из 5";
+  updateQuote();
 });
 $("#report-type").addEventListener("change", () => {
   userTouched.type = true;
   $("#ai-type-hint").hidden = true;
+  updateQuote();
 });
 
 // --- Submit and "my reports" ---
@@ -328,6 +389,8 @@ $("#report-form").addEventListener("submit", (event) => {
   busy(form, async () => {
     const data = Object.fromEntries(new FormData(form));
     for (const key of ["lat", "lon", "severity"]) data[key] = Number(data[key]);
+    data.area_m2 = areaValue();
+    data.area_source = areaSource();
     data.description = data.description.trim() || null;
     const result = await api("/reports", { method: "POST", body: JSON.stringify(data) });
     let photoNote = "";
@@ -355,7 +418,7 @@ $("#report-form").addEventListener("submit", (event) => {
     $("#report-result").innerHTML =
       `<strong>✓ Сообщение #${result.id} принято.${escapeHtml(photoNote)}</strong><span>Дефект #${result.defect_id} уже на карте. Сохраните личную ссылку, чтобы следить за статусом:</span><div class="track-link"><input readonly value="${escapeHtml(link)}" aria-label="Ссылка на сообщение" /><button type="button" class="button secondary compact-button" data-copy-link>Копировать</button></div><div class="plan-actions"><button type="button" class="button primary compact-button" data-focus-defect="${result.defect_id}">Показать на карте города ↗</button><a class="button secondary compact-button" href="#track/${encodeURIComponent(result.tracking_token)}">Статус сообщения</a></div>`;
     form.elements.description.value = "";
-    userTouched = { type: false, severity: false };
+    userTouched = { type: false, severity: false, area: false };
     clearPhoto();
     invalidatePlan();
     await refresh();

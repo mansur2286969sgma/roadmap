@@ -24,6 +24,7 @@ FAKE_DETECTION = {
             "raw_class": "pothole",
             "severity": 4,
             "confidence": 0.88,
+            "area_m2": 1.8,
             "bbox": {"x": 1, "y": 2, "width": 120, "height": 60},
         }
     ],
@@ -197,3 +198,20 @@ def test_coordinates_input_moves_map_and_marker_can_be_dragged(page, tmp_path):
     page.mouse.up()
     assert "передвинут" in page.text_content("#location-source")
     assert page.input_value("#report-lat") != "54.873333"
+
+
+def test_cost_preview_and_road_condition(page):
+    go(page, "report")
+    page.wait_for_selector("#cost-preview:not([hidden])")
+    before = page.inner_text("#cost-preview strong")
+    page.fill("#report-area", "20")
+    page.wait_for_function(
+        "old => document.querySelector('#cost-preview strong').textContent !== old", arg=before
+    )
+    page.select_option("#report-type", "manhole")
+    assert not page.is_visible("#report-area")
+    go(page, "analytics")
+    page.wait_for_selector(".zone-row")
+    page.locator(".zone-row").first.click()
+    page.wait_for_selector("#map .leaflet-popup .grade-badge")
+    assert "Участков" in page.inner_text("#map-count")

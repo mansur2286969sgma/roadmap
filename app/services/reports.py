@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.models import Defect, Report, StatusHistory
 from app.repositories.defects import nearby, point, recenter
-from app.schemas import ReportInput
+from app.schemas import DefectType, ReportInput
+from app.services.costs import merge_area
 
 TRANSITIONS: dict[str, set[str]] = {
     "new": {"confirmed"},
@@ -27,6 +28,9 @@ def create_report(
     session: Session, data: ReportInput, created_at: datetime | None = None
 ) -> Report:
     now = created_at or datetime.now(UTC)
+    # A manhole is replaced as a whole, its price does not depend on area.
+    has_area = data.area_m2 is not None and data.defect_type != DefectType.manhole
+    area = (data.area_m2, data.area_source.value) if has_area else (None, None)
     defect = nearby(session, data.lon, data.lat, data.defect_type.value, settings.dedup_radius_m)
     if defect is None:
         defect = Defect(
@@ -38,6 +42,8 @@ def create_report(
             status="new",
             first_reported_at=now,
             updated_at=now,
+            area_m2=area[0],
+            area_source=area[1],
         )
         session.add(defect)
         session.flush()
@@ -45,6 +51,7 @@ def create_report(
         defect.confirmations_count += 1
         defect.max_severity = max(defect.max_severity, data.severity)
         defect.road_class = max((defect.road_class, data.road_class.value), key=ROAD_RANK.get)
+        defect.area_m2, defect.area_source = merge_area((defect.area_m2, defect.area_source), area)
         defect.first_reported_at = min(defect.first_reported_at, now)
     report = Report(
         location=point(data.lon, data.lat),
@@ -55,6 +62,8 @@ def create_report(
         created_at=now,
         defect_id=defect.id,
         tracking_token=secrets.token_urlsafe(16),
+        area_m2=area[0],
+        area_source=area[1],
     )
     session.add(report)
     session.flush()

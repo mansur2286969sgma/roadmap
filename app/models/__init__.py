@@ -1,7 +1,17 @@
 from datetime import UTC, datetime
 
 from geoalchemy2 import Geography
-from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -29,6 +39,8 @@ class Defect(Base):
     status: Mapped[str] = mapped_column(String(20), default="new", index=True)
     first_reported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    area_m2: Mapped[float | None] = mapped_column(Float)
+    area_source: Mapped[str | None] = mapped_column(String(10))
 
 
 class Report(Base):
@@ -47,6 +59,8 @@ class Report(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     defect_id: Mapped[int] = mapped_column(ForeignKey("defects.id"), index=True)
     tracking_token: Mapped[str | None] = mapped_column(String(32), unique=True)
+    area_m2: Mapped[float | None] = mapped_column(Float)
+    area_source: Mapped[str | None] = mapped_column(String(10))
 
 
 class Photo(Base):

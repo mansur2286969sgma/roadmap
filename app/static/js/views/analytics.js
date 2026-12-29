@@ -4,6 +4,7 @@ import { $, escapeHtml } from "../core/dom.js";
 import {
   level,
   money,
+  moneyRange,
   number,
   percent,
   roads,
@@ -49,6 +50,23 @@ export function barList(rows) {
     .join("")}</div>`;
 }
 
+function renderCondition() {
+  const { zones, average_score: average, average_grade: grade } = state.condition ?? { zones: [] };
+  $("#condition-average").textContent =
+    average == null ? "" : `В среднем ${Math.round(average)} из 100 · ${grade}`;
+  const worst = zones.filter((z) => z.open_count).slice(0, 5);
+  $("#condition-list").innerHTML = worst.length
+    ? `<div class="zone-list">${worst
+        .map(
+          (z) =>
+            `<button type="button" class="zone-row" data-zone="${z.rank}"><span class="grade-badge grade-${z.grade}">${z.grade}</span><span><strong>Участок №${z.rank} · ${Math.round(z.score)} из 100</strong><small>Не устранено: ${z.open_count} · ремонт ${moneyRange(z)}</small></span><span class="zone-link">На карте →</span></button>`,
+        )
+        .join(
+          "",
+        )}</div><p class="zone-note">Участок — квадрат 500 × 500 м. Индекс падает с числом и серьёзностью неустранённых дефектов. Учтены только места, откуда есть сообщения.</p>`
+    : '<p class="empty">Неустранённых дефектов нет.</p>';
+}
+
 export function renderAnalytics(a) {
   const empty = a.defects_count === 0;
   $("#analytics-empty").hidden = !empty;
@@ -67,6 +85,8 @@ export function renderAnalytics(a) {
     ),
     kpi("Устранено", percent(a.fixed_share), `${a.fixed_count} дефектов закрыто`, "green-text"),
   ].join("");
+
+  renderCondition();
 
   const weeks = a.weekly_reports;
   const total = weeks.reduce((sum, w) => sum + w.reports, 0);

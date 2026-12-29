@@ -1,12 +1,14 @@
 """Removing the synthetic demo data while keeping every real report."""
 
 from datetime import UTC, datetime
+from functools import reduce
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.models import AppSetting, Defect, Photo, Report, StatusHistory
 from app.repositories.defects import recenter
+from app.services.costs import merge_area
 from app.services.photos import photo_dir
 from app.services.reports import ROAD_RANK
 
@@ -57,6 +59,9 @@ def clear_synthetic(session: Session, now: datetime | None = None) -> dict[str, 
         defect.max_severity = max(r.severity for r in remaining)
         defect.road_class = max((r.road_class for r in remaining), key=ROAD_RANK.get)
         defect.first_reported_at = min(r.created_at for r in remaining)
+        defect.area_m2, defect.area_source = reduce(
+            merge_area, ((r.area_m2, r.area_source) for r in remaining)
+        )
         recenter(session, defect, now)
         kept_defects += 1
     mark_demo_cleared(session, True)

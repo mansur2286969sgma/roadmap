@@ -4,8 +4,9 @@ from math import exp, log1p
 from sqlalchemy.orm import Session
 
 from app.models import Defect
-from app.repositories.defects import rows, weights
-from app.schemas import DefectOutput, Weights
+from app.repositories.defects import rates, rows, weights
+from app.schemas import DefectOutput, Rates, Weights
+from app.services.costs import estimate
 
 ROAD_FACTOR: dict[str, float] = {"local": 0.25, "main": 0.6, "arterial": 1.0}
 # How dangerous the kind of defect is by itself. Without it a worn marking 5/5 scored the same
@@ -45,7 +46,13 @@ def explain(
 
 
 def serialize(
-    defect: Defect, lat: float, lon: float, cost: int, factors: dict[str, float], now: datetime
+    defect: Defect,
+    lat: float,
+    lon: float,
+    cost: int,
+    repair_rates: Rates,
+    factors: dict[str, float],
+    now: datetime,
 ) -> dict:
     score, explanation = explain(
         defect.defect_type,
@@ -67,7 +74,16 @@ def serialize(
         status=defect.status,
         first_reported_at=defect.first_reported_at,
         updated_at=defect.updated_at,
-        estimated_cost=cost,
+        **estimate(
+            defect.defect_type,
+            defect.max_severity,
+            cost,
+            repair_rates,
+            defect.area_m2,
+            defect.area_source,
+        ),
+        area_m2=defect.area_m2,
+        area_source=defect.area_source,
         priority=score,
         type_danger=TYPE_DANGER[defect.defect_type],
         explanation=explanation,
@@ -84,8 +100,9 @@ def ranked(
 ) -> list[dict]:
     at = now or datetime.now(UTC)
     active_weights = factors or weights(session)
+    repair_rates = rates(session)
     result = [
-        serialize(d, lat, lon, cost, active_weights, at)
+        serialize(d, lat, lon, cost, repair_rates, active_weights, at)
         for d, lat, lon, cost in rows(session, status, kind, bbox)
     ]
     return sorted(result, key=lambda d: (-d["priority"], d["id"]))

@@ -5,6 +5,7 @@ from sqlalchemy import cast, func, select
 from sqlalchemy.orm import Session
 
 from app.models import AppSetting, Defect, RepairCost, Report, StatusHistory
+from app.schemas import Rates
 
 
 def point(lon: float, lat: float):
@@ -69,6 +70,14 @@ def rows(
 
 def weights(session: Session) -> dict[str, float]:
     return dict(session.get(AppSetting, "weights").value)
+
+
+def rates(session: Session) -> Rates:
+    return Rates(**session.get(AppSetting, "repair_rates").value)
+
+
+def table_cost(session: Session, kind: str, severity: int) -> int:
+    return session.get(RepairCost, (kind, severity)).estimated_cost
 
 
 def history(session: Session, defect_id: int) -> list[dict]:

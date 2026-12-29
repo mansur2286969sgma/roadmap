@@ -2,6 +2,7 @@
 /** Shared mutable state of the single-page app. */
 export const state = {
   defects: [],
+  condition: null,
   currentWeights: {},
   map: undefined,
   globalWeights: {},

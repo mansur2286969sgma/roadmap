@@ -5,12 +5,15 @@ estimation are pure functions so they can be tested without network access.
 """
 
 import base64
+import io
 import os
 from typing import Any
 
 import httpx
+from PIL import Image, UnidentifiedImageError
 
 from app.schemas import DefectType
+from app.services.costs import area_from_box
 
 # The key is a secret: it lives only in .env. Without it the site works, photo recognition is off.
 ROBOFLOW_API_KEY = os.getenv("ROBOFLOW_API_KEY", "").strip()
@@ -50,9 +53,23 @@ def validate_image(content_type: str | None, data: bytes) -> None:
         raise ValueError("Изображение больше 10 МБ. Уменьшите размер и попробуйте снова")
 
 
-def estimate_severity(width: float, height: float) -> int:
-    """Map bounding-box area in pixels to a 2–5 severity score."""
+def image_size(data: bytes) -> tuple[int, int] | None:
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            return image.size
+    except (UnidentifiedImageError, OSError):
+        return None
+
+
+def estimate_severity(width: float, height: float, size: tuple[int, int] | None = None) -> int:
+    """Map bounding-box area to a 2–5 severity score.
+
+    Thresholds are set for a 640×480 frame. With the real size known the box is rescaled to it,
+    otherwise the same pit would score higher just because the camera has more megapixels.
+    """
     area = width * height
+    if size:
+        area *= 640 * 480 / (size[0] * size[1])
     if area > 12_000:
         return 5
     if area > 6_000:
@@ -98,7 +115,7 @@ def extract_annotated_image(data: Any) -> str | None:
     return None
 
 
-def parse_response(data: Any) -> dict[str, Any]:
+def parse_response(data: Any, size: tuple[int, int] | None = None) -> dict[str, Any]:
     """Convert a raw Workflow response into defects + annotated image."""
     seen: set[str] = set()
     detected = []
@@ -111,11 +128,14 @@ def parse_response(data: Any) -> dict[str, Any]:
         raw_class = str(pred.get("class", "pothole"))
         width = float(pred.get("width") or 100)
         height = float(pred.get("height") or 50)
+        kind = CLASS_MAPPING.get(raw_class.lower().strip(), DefectType.pothole)
+        measured = size and kind != DefectType.manhole and pred.get("width") and pred.get("height")
         detected.append(
             {
-                "defect_type": CLASS_MAPPING.get(raw_class.lower().strip(), DefectType.pothole),
+                "defect_type": kind,
                 "raw_class": raw_class,
-                "severity": estimate_severity(width, height),
+                "severity": estimate_severity(width, height, size),
+                "area_m2": area_from_box(width, height, size[0]) if measured else None,
                 "confidence": float(pred.get("confidence", 0.8)),
                 "bbox": {"x": pred.get("x"), "y": pred.get("y"), "width": width, "height": height},
             }
@@ -152,7 +172,7 @@ def analyze_road_image(image_bytes: bytes) -> dict[str, Any]:
         raise DetectorError(f"Сервис распознавания вернул ошибку {code}") from error
     except (httpx.HTTPError, ValueError) as error:
         raise DetectorError("Сервис распознавания недоступен. Проверьте интернет") from error
-    return parse_response(data)
+    return parse_response(data, image_size(image_bytes))
 
 
 def detect_defects_from_image(image_bytes: bytes) -> list[dict[str, Any]]:

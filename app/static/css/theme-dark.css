@@ -709,6 +709,27 @@
 :root[data-theme="dark"] .photo-pin::after {
   border-top: 9px solid #303030;
 }
+:root[data-theme="dark"] .cost-preview {
+  background: #181917;
+}
+:root[data-theme="dark"] .grade-badge {
+  color: #fff;
+}
+:root[data-theme="dark"] .grade-A {
+  background: #3f8f63;
+}
+:root[data-theme="dark"] .grade-B {
+  background: #6f8c33;
+}
+:root[data-theme="dark"] .grade-C {
+  background: #a87420;
+}
+:root[data-theme="dark"] .grade-D {
+  background: #ca6651;
+}
+:root[data-theme="dark"] .grade-E {
+  background: #9e3b2c;
+}
 
 /* Подложка карты и элементы Leaflet */
 :root[data-theme="dark"] .leaflet-tile-pane {
