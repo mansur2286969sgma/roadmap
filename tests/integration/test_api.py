@@ -155,7 +155,7 @@ def test_detect_endpoints_validate_and_report_service_errors(client, monkeypatch
         == 422
     )
 
-    def unavailable(_):
+    def unavailable(*_):
         raise DetectorError("Сервис распознавания недоступен")
 
     monkeypatch.setattr(routes, "analyze_road_image", unavailable)
@@ -164,14 +164,17 @@ def test_detect_endpoints_validate_and_report_service_errors(client, monkeypatch
     assert "недоступен" in failed.json()["detail"]
 
     found = {"defect_type": "pothole", "severity": 4, "confidence": 0.9, "bbox": {}}
+    unknown = {**found, "defect_type": None}
     monkeypatch.setattr(
-        routes, "analyze_road_image", lambda _: {"defects": [found], "annotated_image": None}
+        routes,
+        "analyze_road_image",
+        lambda *_: {"defects": [found, unknown], "annotated_image": None},
     )
     preview = client.post("/detect/preview", files=image).json()
-    assert preview["detected_count"] == 1
+    assert preview["detected_count"] == 2
     saved = client.post("/detect", files=image, data={"lat": "54.87", "lon": "69.15"})
     assert saved.status_code == 201
-    assert len(saved.json()["reports"]) == 1
+    assert len(saved.json()["reports"]) == 1  # the unrecognised type is not registered
     assert client.post("/detect", files=image, data={"lat": "91", "lon": "69"}).status_code == 422
 
 

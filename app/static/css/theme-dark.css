@@ -601,6 +601,9 @@
 :root[data-theme="dark"] .detected-item {
   background: #151514;
 }
+:root[data-theme="dark"] .detected-reason {
+  color: #98b89f;
+}
 :root[data-theme="dark"] .confidence-bar {
   background: #1a1a19;
 }

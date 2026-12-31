@@ -1,18 +1,20 @@
-"""Road defect detection through a Roboflow Workflow.
+"""Road defect detection: Roboflow finds defects, a vision model grades the worst one.
 
-The HTTP call is isolated in ``analyze_road_image``; parsing and severity
-estimation are pure functions so they can be tested without network access.
+``detect`` talks to Roboflow, ``assessor.assess`` to Gemini, ``combine`` merges the two answers.
+Parsing, severity estimation and merging are pure functions, testable without network access.
 """
 
 import base64
 import io
 import os
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import httpx
 from PIL import Image, UnidentifiedImageError
 
 from app.schemas import DefectType
+from app.services.assessor import Assessment, assess
 from app.services.costs import area_from_box
 
 # The key is a secret: it lives only in .env. Without it the site works, photo recognition is off.
@@ -128,13 +130,22 @@ def parse_response(data: Any, size: tuple[int, int] | None = None) -> dict[str, 
         raw_class = str(pred.get("class", "pothole"))
         width = float(pred.get("width") or 100)
         height = float(pred.get("height") or 50)
-        kind = CLASS_MAPPING.get(raw_class.lower().strip(), DefectType.pothole)
-        measured = size and kind != DefectType.manhole and pred.get("width") and pred.get("height")
+        # An unknown class is not guessed: the vision model or the person names the type.
+        kind = CLASS_MAPPING.get(raw_class.lower().strip())
+        measured = (
+            size
+            and kind not in (None, DefectType.manhole)
+            and pred.get("width")
+            and pred.get("height")
+        )
         detected.append(
             {
                 "defect_type": kind,
                 "raw_class": raw_class,
                 "severity": estimate_severity(width, height, size),
+                "severity_source": "size",
+                "reason": None,
+                "scale_reference": None,
                 "area_m2": area_from_box(width, height, size[0]) if measured else None,
                 "confidence": float(pred.get("confidence", 0.8)),
                 "bbox": {"x": pred.get("x"), "y": pred.get("y"), "width": width, "height": height},
@@ -144,7 +155,7 @@ def parse_response(data: Any, size: tuple[int, int] | None = None) -> dict[str, 
     return {"defects": detected, "annotated_image": extract_annotated_image(data)}
 
 
-def analyze_road_image(image_bytes: bytes) -> dict[str, Any]:
+def detect(image_bytes: bytes) -> dict[str, Any]:
     """Send an image to the Roboflow Workflow API and return parsed defects."""
     if not ROBOFLOW_API_KEY:
         raise DetectorError("Распознавание фото не настроено. Выберите тип и серьёзность вручную")
@@ -175,5 +186,45 @@ def analyze_road_image(image_bytes: bytes) -> dict[str, Any]:
     return parse_response(data, image_size(image_bytes))
 
 
-def detect_defects_from_image(image_bytes: bytes) -> list[dict[str, Any]]:
-    return analyze_road_image(image_bytes)["defects"]
+def combine(detection: dict[str, Any], assessment: Assessment | None) -> dict[str, Any]:
+    """Put the vision model's grade on the worst detected defect.
+
+    ``agreement`` tells the interface how far to trust the result: ``None`` - only the box size was
+    used, ``True`` - the vision model graded it, ``False`` - it saw no defect where the detector did.
+    """
+    defects = detection["defects"]
+    if assessment is None:
+        return {**detection, "agreement": None}
+    if not assessment.defect_found:
+        return {**detection, "agreement": False if defects else None}
+    graded = {
+        "defect_type": assessment.defect_type,
+        "severity": assessment.severity,
+        "severity_source": "vision",
+        "reason": assessment.reason or None,
+        "scale_reference": assessment.scale_reference if assessment.scale_visible else None,
+        "area_m2": assessment.area_m2,
+    }
+    # Same type first: with a manhole and a pit in one photo the grade must not swap places.
+    main = next(
+        (d for d in defects if d["defect_type"] == assessment.defect_type),
+        defects[0] if defects else {"raw_class": "vision", "confidence": None, "bbox": None},
+    )
+    rest = [d for d in defects if d is not main]
+    return {**detection, "defects": [{**main, **graded}, *rest], "agreement": True}
+
+
+def analyze_road_image(image_bytes: bytes, mime_type: str = "image/jpeg") -> dict[str, Any]:
+    """Detect and grade defects. One service may fail as long as the other one answers."""
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        grading = pool.submit(assess, image_bytes, mime_type)
+        try:
+            detection = detect(image_bytes)
+        except DetectorError:
+            assessment = grading.result()
+            if assessment is None:
+                raise
+            detection = {"defects": [], "annotated_image": None}
+        else:
+            assessment = grading.result()
+    return combine(detection, assessment)

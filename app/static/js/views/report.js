@@ -189,7 +189,7 @@ async function analyze(blob, version) {
     status = $("#ai-status");
   panel.hidden = false;
   status.className = "loading-inline";
-  status.textContent = "Нейросеть ищет дефекты на фото…";
+  status.textContent = "ИИ ищет дефект и оценивает его, это до минуты…";
   $("#ai-detections").innerHTML = "";
   try {
     const form = new FormData();
@@ -198,7 +198,7 @@ async function analyze(blob, version) {
     if (version !== photoVersion) return;
     if (result.annotated_image)
       $("#photo-preview").src = "data:image/jpeg;base64," + result.annotated_image;
-    renderDetections(result.defects || []);
+    renderDetections(result.defects || [], result.agreement);
   } catch (error) {
     if (version !== photoVersion) return;
     status.className = "ai-note";
@@ -206,7 +206,30 @@ async function analyze(blob, version) {
   }
 }
 
-function renderDetections(found) {
+/** One recognised defect: type, how sure the detector is, grade and why it is so. */
+function detectionItem(d, i) {
+  const name = types[d.defect_type] || "Тип не распознан";
+  const sure =
+    d.confidence == null
+      ? ""
+      : `<small>Уверенность в находке ${Math.round(d.confidence * 100)}%</small><div class="confidence-bar"><span style="width:${Math.round(d.confidence * 100)}%"></span></div>`;
+  const why = d.reason ? `<p class="detected-reason">${escapeHtml(d.reason)}</p>` : "";
+  return `<div class="detected-item"><div><strong>#${i + 1} · ${name}</strong>${why}${sure}</div><span class="score-badge ${level(d.severity / 5)}">${d.severity}/5</span></div>`;
+}
+
+/** How the grade was made and what the person should double-check. */
+function severityNote(best, agreement) {
+  if (!types[best.defect_type]) return "Тип дефекта не распознан — выберите его сами.";
+  if (agreement === false)
+    return "Второй ИИ не увидел здесь дефекта. Проверьте фото и оценку внимательно.";
+  if (best.severity_source !== "vision")
+    return "Грубая оценка по размеру на фото: снимок вблизи её завышает. Поправьте, если не согласны.";
+  return best.scale_reference
+    ? `Размер оценён по масштабу: ${best.scale_reference}. Проверьте и поправьте, если не согласны.`
+    : "На фото не с чем сравнить размер. Точнее будет, если в кадре есть колесо, бордюр или обувь.";
+}
+
+function renderDetections(found, agreement) {
   const status = $("#ai-status");
   status.className = "ai-note";
   if (!found.length) {
@@ -214,13 +237,8 @@ function renderDetections(found) {
     return;
   }
   const best = found[0];
-  status.innerHTML = `<strong>ИИ нашёл: ${found.length}</strong> · форма заполнена по самому серьёзному. Проверьте и при необходимости поправьте.`;
-  $("#ai-detections").innerHTML = found
-    .map(
-      (d, i) =>
-        `<div class="detected-item"><div><strong>#${i + 1} · ${types[d.defect_type] || escapeHtml(d.defect_type)}</strong><small>Уверенность ${Math.round(d.confidence * 100)}%</small><div class="confidence-bar"><span style="width:${Math.round(d.confidence * 100)}%"></span></div></div><span class="score-badge ${level(d.severity / 5)}">${d.severity}/5</span></div>`,
-    )
-    .join("");
+  status.innerHTML = `<strong>ИИ нашёл: ${found.length}</strong> · форма заполнена по самому серьёзному. ${escapeHtml(severityNote(best, agreement))}`;
+  $("#ai-detections").innerHTML = found.map(detectionItem).join("");
   if (!userTouched.type && types[best.defect_type]) {
     $("#report-type").value = best.defect_type;
     $("#ai-type-hint").hidden = false;

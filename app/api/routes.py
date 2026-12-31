@@ -4,6 +4,7 @@ from secrets import compare_digest
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -320,7 +321,8 @@ async def _analyze(file: UploadFile) -> dict:
     image_bytes = await file.read()
     validate_image(file.content_type, image_bytes)
     try:
-        return analyze_road_image(image_bytes)
+        # Recognition takes seconds: in a worker thread it does not freeze the site for others.
+        return await run_in_threadpool(analyze_road_image, image_bytes, file.content_type)
     except DetectorError as error:
         raise HTTPException(502, str(error)) from error
 
@@ -334,7 +336,9 @@ async def detect_and_report(
     road_class: Annotated[RoadClass, Form()] = RoadClass.local,
 ) -> dict:
     """Распознаёт дефекты на фото и сразу регистрирует их как сообщения."""
-    detected = (await _analyze(file))["defects"]
+    analysis = await _analyze(file)
+    # Nobody checks this path by hand, so an unrecognised type is skipped, not guessed.
+    detected = [item for item in analysis["defects"] if item["defect_type"]]
     created = []
     for item in detected:
         report = create_report(
@@ -347,7 +351,7 @@ async def detect_and_report(
                 road_class=road_class,
                 area_m2=item.get("area_m2"),
                 area_source=AreaSource.photo,
-                description=f"Auto-detected by AI (confidence: {item['confidence']:.2f})",
+                description="Распознано ИИ" + (f": {item['reason']}" if item.get("reason") else ""),
             ),
         )
         created.append({"id": report.id, "defect_id": report.defect_id})
@@ -364,4 +368,5 @@ async def detect_preview(file: Upload) -> dict:
         "detected_count": len(analysis["defects"]),
         "defects": analysis["defects"],
         "annotated_image": analysis["annotated_image"],
+        "agreement": analysis.get("agreement"),
     }

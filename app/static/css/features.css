@@ -217,6 +217,12 @@ a.button {
 .detected-item strong {
   font-size: 13px;
 }
+.detected-reason {
+  margin: 4px 0 6px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #35523c;
+}
 .detected-item small {
   display: block;
   color: var(--muted);

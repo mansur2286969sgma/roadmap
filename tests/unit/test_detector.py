@@ -56,13 +56,10 @@ def test_parse_response_deduplicates_maps_and_sorts():
     assert result["defects"][0]["raw_class"] == "Pothole"
 
 
-def test_unknown_class_falls_back_to_pothole_and_empty_response_is_safe():
-    assert (
-        parse_response({"predictions": [{"class": "tree", "confidence": 0.3}]})["defects"][0][
-            "defect_type"
-        ]
-        == "pothole"
-    )
+def test_unknown_class_is_not_guessed_and_empty_response_is_safe():
+    unknown = parse_response({"predictions": [{"class": "tree", "confidence": 0.3}]}, (640, 480))
+    assert unknown["defects"][0]["defect_type"] is None
+    assert unknown["defects"][0]["area_m2"] is None
     assert parse_response({}) == {"defects": [], "annotated_image": None}
     assert extract_annotated_image({"outputs": "broken"}) is None
     assert extract_annotated_image({"outputs": [{"output_image": "raw"}]}) == "raw"

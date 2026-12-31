@@ -1,0 +1,153 @@
+import json
+
+import httpx
+import pytest
+
+from app.services import assessor, detector
+from app.services.assessor import Assessment, assess, parse_answer
+from app.services.detector import DetectorError, combine
+
+ANSWER = {
+    "defect_found": True,
+    "defect_type": "pothole",
+    "scale_visible": True,
+    "scale_reference": "колесо",
+    "length_m": 1.0,
+    "width_m": 0.6,
+    "reason": "Глубокая яма, видно щебень.",
+    "severity": 4,
+}
+
+
+def reply(answer) -> dict:
+    text = answer if isinstance(answer, str) else json.dumps(answer)
+    return {"candidates": [{"content": {"parts": [{"text": text}]}}]}
+
+
+def found(kind="pothole", severity=5) -> dict:
+    return {
+        "defect_type": kind,
+        "raw_class": kind,
+        "severity": severity,
+        "severity_source": "size",
+        "reason": None,
+        "scale_reference": None,
+        "area_m2": 3.0,
+        "confidence": 0.9,
+        "bbox": {},
+    }
+
+
+def detection(*defects) -> dict:
+    return {"defects": list(defects), "annotated_image": "img"}
+
+
+@pytest.fixture
+def gemini(monkeypatch):
+    """Replace the network: ``gemini(handler)`` answers instead of Google."""
+    real = httpx.Client
+
+    def install(handler):
+        monkeypatch.setattr(assessor.settings, "gemini_api_key", "secret-key")
+        monkeypatch.setattr(
+            assessor.httpx,
+            "Client",
+            lambda **kw: real(transport=httpx.MockTransport(handler), **kw),
+        )
+
+    return install
+
+
+def test_request_carries_photo_and_key_only_in_header(gemini):
+    seen = {}
+
+    def handler(request):
+        seen.update(url=str(request.url), key=request.headers["x-goog-api-key"])
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json=reply(ANSWER))
+
+    gemini(handler)
+    result = assess(b"photo", "image/png")
+    assert result.severity == 4 and result.area_m2 == 0.5
+    assert seen["key"] == "secret-key" and "secret-key" not in seen["url"]
+    image = seen["body"]["contents"][0]["parts"][0]["inline_data"]
+    assert image == {"mime_type": "image/png", "data": "cGhvdG8="}
+    assert seen["body"]["generationConfig"]["responseMimeType"] == "application/json"
+
+
+def test_without_key_nothing_is_sent(monkeypatch):
+    def forbidden(**kwargs):
+        raise AssertionError("no request without a key")
+
+    monkeypatch.setattr(assessor.settings, "gemini_api_key", "")
+    monkeypatch.setattr(assessor.httpx, "Client", forbidden)
+    assert assess(b"photo") is None
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(429),
+        httpx.Response(403),
+        httpx.Response(200, content=b"not json"),
+        httpx.Response(200, json={"candidates": []}),
+        httpx.Response(200, json=reply("not json")),
+        httpx.Response(200, json=reply({**ANSWER, "severity": 9})),
+        httpx.Response(200, json=reply({**ANSWER, "defect_type": "tree"})),
+    ],
+)
+def test_any_failure_falls_back_and_never_logs_the_key(gemini, caplog, response):
+    gemini(lambda request: response)
+    assert assess(b"photo") is None
+    assert "skipped" in caplog.text and "secret-key" not in caplog.text
+
+
+def test_size_needs_a_visible_scale_and_manholes_have_none():
+    def area(**changes):
+        return Assessment(**{**ANSWER, **changes}).area_m2
+
+    assert area() == 0.5
+    assert area(scale_visible=False) is None
+    assert area(width_m=None) is None
+    assert area(defect_type="manhole") is None
+
+
+def test_thoughts_are_skipped_and_long_text_is_cut():
+    data = reply({**ANSWER, "reason": "я" * 500})
+    data["candidates"][0]["content"]["parts"].insert(0, {"text": "hm", "thought": True})
+    assert len(parse_answer(data).reason) == 200
+
+
+def test_grade_replaces_the_box_estimate_on_the_matching_defect():
+    result = combine(detection(found("manhole"), found("pothole")), Assessment(**ANSWER))
+    assert result["agreement"] is True and result["annotated_image"] == "img"
+    main, other = result["defects"]
+    assert (main["defect_type"], main["severity"], main["severity_source"]) == (
+        "pothole",
+        4,
+        "vision",
+    )
+    assert main["area_m2"] == 0.5 and main["confidence"] == 0.9
+    assert other["defect_type"] == "manhole" and other["severity_source"] == "size"
+
+
+def test_combine_without_grade_with_disagreement_and_with_detector_miss():
+    one = detection(found())
+    assert combine(one, None) == {**one, "agreement": None}
+    nothing = Assessment(**{**ANSWER, "defect_found": False})
+    assert combine(one, nothing) == {**one, "agreement": False}
+    assert combine(detection(), nothing)["agreement"] is None
+    missed = combine(detection(), Assessment(**ANSWER))["defects"]
+    assert len(missed) == 1 and missed[0]["confidence"] is None
+
+
+def test_one_service_is_enough(monkeypatch):
+    def broken(_):
+        raise DetectorError("недоступен")
+
+    monkeypatch.setattr(detector, "detect", broken)
+    monkeypatch.setattr(detector, "assess", lambda *_: Assessment(**ANSWER))
+    assert detector.analyze_road_image(b"x")["defects"][0]["severity"] == 4
+    monkeypatch.setattr(detector, "assess", lambda *_: None)
+    with pytest.raises(DetectorError, match="недоступен"):
+        detector.analyze_road_image(b"x")

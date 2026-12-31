@@ -68,7 +68,7 @@ git clone https://github.com/mansur2286969sgma/roadmap.git
 cd roadmap
 cp .env.production.example .env
 openssl rand -hex 24   # дважды: для DB_PASSWORD и для ADMIN_TOKEN
-nano .env              # DOMAIN, DB_PASSWORD, ADMIN_TOKEN, ROBOFLOW_API_KEY
+nano .env              # DOMAIN, DB_PASSWORD, ADMIN_TOKEN, ROBOFLOW_API_KEY, GEMINI_API_KEY
 docker compose -f compose.prod.yaml up -d --build
 ```
 

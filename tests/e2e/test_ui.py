@@ -18,11 +18,15 @@ FAKE_DETECTION = {
     "status": "success",
     "detected_count": 1,
     "annotated_image": None,
+    "agreement": True,
     "defects": [
         {
             "defect_type": "pothole",
             "raw_class": "pothole",
             "severity": 4,
+            "severity_source": "vision",
+            "reason": "Глубокая яма на половину полосы <b>x</b>",
+            "scale_reference": "бордюр",
             "confidence": 0.88,
             "area_m2": 1.8,
             "bbox": {"x": 1, "y": 2, "width": 120, "height": 60},
@@ -132,6 +136,8 @@ def test_report_with_photo_gps_ai_and_tracking(page, tmp_path):
     assert page.input_value("#report-lon").startswith("69.15")
     assert "GPS" in page.text_content("#location-source")
     assert page.input_value("#severity") == "4"  # suggested by the (mocked) model
+    assert "половину полосы <b>x</b>" in page.text_content(".detected-reason")  # escaped
+    assert "бордюр" in page.text_content("#ai-status")
     page.fill("textarea[name=description]", "E2E: яма у остановки")
     page.click("#report-form button[type=submit]")
     page.wait_for_selector("#report-result:has-text('Фото прикреплено')")
