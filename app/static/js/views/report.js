@@ -256,19 +256,22 @@ function highlightBox(index) {
   });
 });
 
+const isGraded = (d) => d.severity_source === "vision";
+
 /** One recognised defect: type, how sure the detector is, grade and why it is so. */
-function detectionItem(d, i, graded) {
+function detectionItem(d, i) {
   const name = types[d.defect_type] || "Тип не распознан";
   const sure =
     d.confidence == null || d.confidence > 0.99 // the detector often says 100% about everything
       ? ""
       : `<small>Уверенность в находке ${Math.round(d.confidence * 100)}%</small><div class="confidence-bar"><span style="width:${Math.round(d.confidence * 100)}%"></span></div>`;
-  const reason =
-    d.reason ||
-    (d.doubted && "Второй ИИ не увидел здесь дефекта") ||
-    (graded && "Оценка примерная, только по размеру на фото");
+  const reason = d.reason || (d.doubted && "Второй ИИ не увидел здесь дефекта");
   const why = reason ? `<p class="detected-reason">${escapeHtml(reason)}</p>` : "";
-  return `<div class="detected-item" data-box="${i}" style="${boxColor(i)}"><span class="box-number">${i + 1}</span><div><strong>${name}</strong>${why}${sure}</div><span class="score-badge ${level(d.severity / 5)}">${d.severity}/5</span></div>`;
+  // The box size alone says nothing about danger, so such a grade is not shown.
+  const grade = isGraded(d)
+    ? `<span class="score-badge ${level(d.severity / 5)}">${d.severity}/5</span>`
+    : '<span class="score-badge">без оценки</span>';
+  return `<div class="detected-item" data-box="${i}" style="${boxColor(i)}"><span class="box-number">${i + 1}</span><div><strong>${name}</strong>${why}${sure}</div>${grade}</div>`;
 }
 
 /** How the grade was made and what the person should double-check. */
@@ -276,8 +279,8 @@ function severityNote(best, { agreement, vision_error: problem }) {
   if (!types[best.defect_type]) return "Тип дефекта не распознан — выберите его сами.";
   if (agreement === false)
     return "Второй ИИ не увидел здесь дефекта. Проверьте фото и оценку внимательно.";
-  if (best.severity_source !== "vision")
-    return `Грубая оценка по размеру на фото: снимок вблизи её завышает. Поправьте, если не согласны.${problem ? ` Gemini не ответил: ${problem}.` : ""}`;
+  if (!isGraded(best))
+    return `Серьёзность ИИ не оценил${problem ? `: ${problem}` : ""}. Выберите её сами.`;
   return best.scale_reference
     ? `Размер оценён по масштабу: ${best.scale_reference}. Проверьте и поправьте, если не согласны.`
     : "На фото не с чем сравнить размер. Точнее будет, если в кадре есть колесо, бордюр или обувь.";
@@ -291,18 +294,17 @@ function renderDetections(found, result) {
     return;
   }
   const best = found[0];
-  status.innerHTML = `<strong>ИИ нашёл: ${found.length}</strong> · форма заполнена по №1. ${escapeHtml(severityNote(best, result))}`;
-  $("#ai-detections").innerHTML = found
-    .map((d, i) => detectionItem(d, i, result.agreement))
-    .join("");
+  status.innerHTML = `<strong>ИИ нашёл: ${found.length}</strong> · форма заполнена по №1. ${escapeHtml(severityNote(best, result))}${result.vision_error ? ' <button type="button" class="text-link" data-ai-retry>Повторить</button>' : ""}`;
+  $("#ai-detections").innerHTML = found.map(detectionItem).join("");
   if (!userTouched.type && types[best.defect_type]) {
     $("#report-type").value = best.defect_type;
     $("#ai-type-hint").hidden = false;
   }
   if (!userTouched.severity) {
-    $("#severity").value = best.severity;
-    $("#severity-value").textContent = best.severity + " из 5";
-    $("#ai-severity-hint").hidden = false;
+    const severity = isGraded(best) ? best.severity : 3;
+    $("#severity").value = severity;
+    $("#severity-value").textContent = severity + " из 5";
+    $("#ai-severity-hint").hidden = !isGraded(best);
   }
   if (!userTouched.area && best.area_m2 && $("#report-type").value === best.defect_type) {
     $("#report-area").value = best.area_m2;
@@ -310,6 +312,10 @@ function renderDetections(found, result) {
   }
   updateQuote();
 }
+
+$("#ai-status").addEventListener("click", (event) => {
+  if (event.target.closest("[data-ai-retry]") && photoBlob) analyze(photoBlob, photoVersion);
+});
 
 /** Drop a size guessed from a photo; a size typed by the person stays. */
 function clearPhotoArea() {

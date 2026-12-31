@@ -46,7 +46,8 @@ def test_run_reports_agreement_and_does_not_ask_twice(tmp_path, monkeypatch, cap
     (tmp_path / "labels.csv").write_text("file,label\nown.png,5\nmissing.jpg,3\n")
     calls = []
 
-    def fake(data, mime):
+    def fake(data, mime, fallback):
+        assert not fallback
         calls.append(mime)
         small, big = (
             Assessment(defect_type="pothole", severity=s, scale_visible=False) for s in (2, 4)

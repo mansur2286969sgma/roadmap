@@ -136,7 +136,8 @@ def main() -> None:
         saved = done.get((name, settings.gemini_model))
         if saved is None:
             try:
-                answer = assess(row["file"].read_bytes(), MIME[row["file"].suffix.lower()])
+                mime = MIME[row["file"].suffix.lower()]
+                answer = assess(row["file"].read_bytes(), mime, fallback=False)
             except AssessorError as error:
                 failed += 1
                 print(f"{number}/{len(rows)} {name}: {error}")

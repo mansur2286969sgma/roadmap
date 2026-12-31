@@ -58,6 +58,7 @@ def gemini(monkeypatch):
 
     def install(handler):
         monkeypatch.setattr(assessor.settings, "gemini_api_key", "secret-key")
+        monkeypatch.setattr(assessor.time, "sleep", lambda seconds: None)
         monkeypatch.setattr(
             assessor.httpx,
             "Client",
@@ -120,8 +121,54 @@ def test_any_failure_is_explained_and_never_shows_the_key(gemini, caplog, respon
     gemini(lambda request: response)
     with pytest.raises(AssessorError, match=reason) as caught:
         assess(b"photo")
-    assert "skipped" in caplog.text
+    assert "failed" in caplog.text
     assert "secret-key" not in caplog.text + str(caught.value)
+
+
+def asked_models(gemini, answers) -> tuple[list[str], str | None]:
+    """Run ``assess`` against {model: statuses}; return the models asked and the error."""
+    asked = []
+
+    def handler(request):
+        model = request.url.path.split("/")[-1].split(":")[0].removeprefix("gemini-")
+        asked.append(model)
+        code = answers.get(model, [503]).pop(0)
+        return httpx.Response(code, json=reply(ANSWER) if code == 200 else {})
+
+    gemini(handler)
+    try:
+        assess(b"photo")
+    except AssessorError as error:
+        return asked, str(error)
+    return asked, None
+
+
+def test_overload_is_retried_and_then_goes_to_spare_models(gemini):
+    assert asked_models(gemini, {"3.7-flash": [503, 200]}) == (["3.7-flash"] * 2, None)
+    asked = asked_models(gemini, {"3.7-flash": [503, 503], "3.8-flash": [404], "3.6-flash": [200]})
+    assert asked == (["3.7-flash", "3.7-flash", "3.8-flash", "3.6-flash"], None)
+
+
+def test_used_up_limit_skips_the_model_and_a_wrong_key_stops_at_once(gemini):
+    assert asked_models(gemini, {"3.7-flash": [429], "3.8-flash": [200]}) == (
+        ["3.7-flash", "3.8-flash"],
+        None,
+    )
+    asked, problem = asked_models(gemini, {"3.7-flash": [401]})
+    assert asked == ["3.7-flash"] and "ключ" in problem
+
+
+def test_accuracy_check_never_mixes_models(gemini):
+    asked = []
+
+    def busy(request):
+        asked.append(request.url.path)
+        return httpx.Response(503)
+
+    gemini(busy)
+    with pytest.raises(AssessorError, match="перегружен"):
+        assess(b"photo", fallback=False)
+    assert len(asked) == 1
 
 
 def test_timeout_is_explained(gemini):

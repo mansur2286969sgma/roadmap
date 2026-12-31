@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     # Optional vision model that grades severity. Without a key the box size is used.
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.7-flash"
+    # Tried in turn when the main model is overloaded or its free limit is used up.
+    gemini_fallback_models: str = "gemini-3.8-flash,gemini-3.6-flash,gemini-3.5-flash-lite"
     photo_dir: str = "data/photos"
     detect_limit_per_hour: int = 0
     report_limit_per_hour: int = 0

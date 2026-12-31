@@ -32,6 +32,7 @@ services:
       ROBOFLOW_WORKFLOW_ID: ${ROBOFLOW_WORKFLOW_ID:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.7-flash}
+      GEMINI_FALLBACK_MODELS: ${GEMINI_FALLBACK_MODELS:-gemini-3.8-flash,gemini-3.6-flash,gemini-3.5-flash-lite}
       # Only Caddy can reach the app, so trust its X-Forwarded-For for per-IP limits.
       FORWARDED_ALLOW_IPS: "*"
     depends_on:

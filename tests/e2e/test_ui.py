@@ -146,7 +146,7 @@ def test_report_with_photo_gps_ai_and_tracking(page, tmp_path):
     assert page.input_value("#severity") == "4"  # suggested by the (mocked) model
     assert "половину полосы <b>x</b>" in page.text_content(".detected-reason")  # escaped
     assert "бордюр" in page.text_content("#ai-status")
-    assert "только по размеру" in page.text_content("#ai-detections [data-box='1']")
+    assert "без оценки" in page.text_content("#ai-detections [data-box='1']")
     # Number 2 in the list is the pit outlined with number 2, at its place on the photo.
     assert page.locator("#photo-boxes .box-number").all_text_contents() == ["1", "2"]
     photo = page.locator("#photo-preview").bounding_box()
@@ -183,6 +183,32 @@ def test_report_with_photo_gps_ai_and_tracking(page, tmp_path):
     assert "E2E: яма у остановки" in page.text_content("#track-body")
     page.click("#track-body [data-defect]")
     page.wait_for_selector("#defect-detail .photo-tile")
+
+
+def test_without_a_grade_the_form_does_not_invent_one(page, tmp_path):
+    answers = [
+        {
+            **FAKE_DETECTION,
+            "agreement": None,
+            "vision_error": "сервис Google перегружен (503)",
+            "defects": [{**FAKE_DETECTION["defects"][1], "severity": 5}],
+        },
+        FAKE_DETECTION,
+    ]
+    page.route(
+        "**/detect/preview",
+        lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(answers.pop(0))
+        ),
+    )
+    go(page, "report")
+    page.set_input_files("#photo-input", photo_with_gps(tmp_path / "road.jpg"))
+    page.wait_for_selector("#ai-status:has-text('503')")
+    assert "без оценки" in page.text_content("#ai-detections")
+    assert page.input_value("#severity") == "3" and page.is_hidden("#ai-severity-hint")
+    page.click("[data-ai-retry]")
+    page.wait_for_selector("#ai-detections:has-text('4/5')")
+    assert page.input_value("#severity") == "4"
 
 
 def test_status_change_asks_admin_token(page):
