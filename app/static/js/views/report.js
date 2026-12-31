@@ -205,7 +205,7 @@ async function analyze(blob, version) {
     // Our own numbered boxes match the list; the detector's picture is only a fallback.
     if (!drawBoxes(found) && result.annotated_image)
       $("#photo-preview").src = "data:image/jpeg;base64," + result.annotated_image;
-    renderDetections(found, result.agreement);
+    renderDetections(found, result);
   } catch (error) {
     if (version !== photoVersion) return;
     status.className = "ai-note";
@@ -268,18 +268,18 @@ function detectionItem(d, i) {
 }
 
 /** How the grade was made and what the person should double-check. */
-function severityNote(best, agreement) {
+function severityNote(best, { agreement, vision_error: problem }) {
   if (!types[best.defect_type]) return "Тип дефекта не распознан — выберите его сами.";
   if (agreement === false)
     return "Второй ИИ не увидел здесь дефекта. Проверьте фото и оценку внимательно.";
   if (best.severity_source !== "vision")
-    return "Грубая оценка по размеру на фото: снимок вблизи её завышает. Поправьте, если не согласны.";
+    return `Грубая оценка по размеру на фото: снимок вблизи её завышает. Поправьте, если не согласны.${problem ? ` Gemini не ответил: ${problem}.` : ""}`;
   return best.scale_reference
     ? `Размер оценён по масштабу: ${best.scale_reference}. Проверьте и поправьте, если не согласны.`
     : "На фото не с чем сравнить размер. Точнее будет, если в кадре есть колесо, бордюр или обувь.";
 }
 
-function renderDetections(found, agreement) {
+function renderDetections(found, result) {
   const status = $("#ai-status");
   status.className = "ai-note";
   if (!found.length) {
@@ -287,7 +287,7 @@ function renderDetections(found, agreement) {
     return;
   }
   const best = found[0];
-  status.innerHTML = `<strong>ИИ нашёл: ${found.length}</strong> · форма заполнена по №1. ${escapeHtml(severityNote(best, agreement))}`;
+  status.innerHTML = `<strong>ИИ нашёл: ${found.length}</strong> · форма заполнена по №1. ${escapeHtml(severityNote(best, result))}`;
   $("#ai-detections").innerHTML = found.map(detectionItem).join("");
   if (!userTouched.type && types[best.defect_type]) {
     $("#report-type").value = best.defect_type;

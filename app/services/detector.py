@@ -14,7 +14,7 @@ import httpx
 from PIL import Image, UnidentifiedImageError
 
 from app.schemas import DefectType
-from app.services.assessor import Assessment, assess
+from app.services.assessor import Assessment, AssessorError, assess
 from app.services.costs import area_from_box
 
 # The key is a secret: it lives only in .env. Without it the site works, photo recognition is off.
@@ -243,16 +243,24 @@ def combine(
 
 
 def analyze_road_image(image_bytes: bytes, mime_type: str = "image/jpeg") -> dict[str, Any]:
-    """Detect and grade defects. One service may fail as long as the other one answers."""
+    """Detect and grade defects. One service may fail as long as the other one answers.
+
+    ``vision_error`` says why there is no grade from the vision model.
+    """
+    failure = vision_error = None
+    detection: dict[str, Any] = {"defects": [], "annotated_image": None}
+    assessment = None
     with ThreadPoolExecutor(max_workers=1) as pool:
         grading = pool.submit(assess, image_bytes, mime_type)
         try:
             detection = detect(image_bytes)
-        except DetectorError:
+        except DetectorError as error:
+            failure = error
+        try:
             assessment = grading.result()
-            if assessment is None:
-                raise
-            detection = {"defects": [], "annotated_image": None}
-        else:
-            assessment = grading.result()
-    return combine(detection, assessment, image_size(image_bytes))
+        except AssessorError as error:
+            vision_error = str(error)
+    if failure and assessment is None:
+        raise failure
+    result = combine(detection, assessment, image_size(image_bytes))
+    return {**result, "vision_error": vision_error}

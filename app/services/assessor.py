@@ -4,8 +4,8 @@ The Roboflow detector finds where the damage is, but knows nothing about how bad
 photo says as much about the camera distance as about the pit. This module asks a model that can
 see the scene to grade the damage on a written scale and to explain the grade.
 
-The assessment is optional. Without a key, or when the service fails, ``assess`` returns ``None``
-and the caller keeps the rough estimate from the box size.
+The assessment is optional. Without a key, or when the service fails, ``assess`` raises
+``AssessorError`` with a reason for the user, and the caller keeps the estimate from the box size.
 """
 
 import base64
@@ -48,6 +48,10 @@ or open cover. marking: worn road marking.
 box_2d: the graded defect only, as [ymin, xmin, ymax, xmax] normalized to 0-1000.
 reason: one short sentence in Russian, up to 15 words, naming what you actually see.
 scale_reference: in Russian, one or two words, or null."""
+
+
+class AssessorError(RuntimeError):
+    """No grade; the message is short, in Russian and safe to show."""
 
 
 class Assessment(BaseModel):
@@ -142,9 +146,31 @@ def parse_answer(data: dict) -> Assessment:
     return result
 
 
-def assess(image_bytes: bytes, mime_type: str = "image/jpeg") -> Assessment | None:
+def http_problem(response: httpx.Response) -> str:
+    """Explain an error status. Google's own code is added, its free text is not."""
+    code = response.status_code
+    try:
+        error = response.json()["error"]
+        reasons = [d["reason"] for d in error.get("details", []) if d.get("reason")]
+        detail = reasons[0] if reasons else error.get("status")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        detail = None
+    if code in (401, 403):
+        text = "Google не принял ключ"
+    elif code == 404:
+        text = f"модель {settings.gemini_model} не найдена"
+    elif code == 429:
+        text = "исчерпан лимит запросов"
+    elif code >= 500:
+        text = "сервис Google перегружен, попробуйте позже"
+    else:
+        text = "Google отклонил запрос"
+    return f"{text} ({code}{f', {detail}' if detail else ''})"
+
+
+def assess(image_bytes: bytes, mime_type: str = "image/jpeg") -> Assessment:
     if not settings.gemini_api_key:
-        return None
+        raise AssessorError("ключ GEMINI_API_KEY не задан")
     payload = {
         "contents": [
             {
@@ -174,8 +200,12 @@ def assess(image_bytes: bytes, mime_type: str = "image/jpeg") -> Assessment | No
             response.raise_for_status()
             return parse_answer(response.json())
     except httpx.HTTPStatusError as error:
-        # 429 = free limit is used up, 400/403 = wrong key, 404 = wrong GEMINI_MODEL.
-        log.warning("Gemini assessment skipped: HTTP %s", error.response.status_code)
-    except (httpx.HTTPError, ValueError) as error:
-        log.warning("Gemini assessment skipped: %s", type(error).__name__)
-    return None
+        problem = http_problem(error.response)
+    except httpx.TimeoutException:
+        problem = "Google не ответил вовремя"
+    except httpx.HTTPError:
+        problem = "нет связи с Google"
+    except ValueError:
+        problem = "ответ модели не удалось разобрать"
+    log.warning("Gemini assessment skipped: %s", problem)
+    raise AssessorError(problem)

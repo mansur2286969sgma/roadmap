@@ -17,7 +17,7 @@ from collections import Counter
 from pathlib import Path
 
 from app.config import settings
-from app.services.assessor import assess
+from app.services.assessor import AssessorError, assess
 from app.services.detector import estimate_severity
 
 # Words from public datasets as the grades they cover.
@@ -135,14 +135,16 @@ def main() -> None:
         name = row["file"].relative_to(args.folder).as_posix()
         saved = done.get((name, settings.gemini_model))
         if saved is None:
-            answer = assess(row["file"].read_bytes(), MIME[row["file"].suffix.lower()])
-            time.sleep(args.pause)
-            if answer is None:
+            try:
+                answer = assess(row["file"].read_bytes(), MIME[row["file"].suffix.lower()])
+            except AssessorError as error:
                 failed += 1
-                print(f"{number}/{len(rows)} {name}: no answer (limit, key or model)")
+                print(f"{number}/{len(rows)} {name}: {error}")
                 if failed >= 3 and not any(r.get("ai") for r in rows):
-                    raise SystemExit("Three failures in a row. Check the key and GEMINI_MODEL.")
+                    raise SystemExit("Three failures in a row, stopped.") from None
                 continue
+            finally:
+                time.sleep(args.pause)
             saved = {
                 "file": name,
                 "model": settings.gemini_model,

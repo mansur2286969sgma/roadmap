@@ -369,4 +369,5 @@ async def detect_preview(file: Upload) -> dict:
         "defects": analysis["defects"],
         "annotated_image": analysis["annotated_image"],
         "agreement": analysis.get("agreement"),
+        "vision_error": analysis.get("vision_error"),
     }

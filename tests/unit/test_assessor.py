@@ -4,7 +4,7 @@ import httpx
 import pytest
 
 from app.services import assessor, detector
-from app.services.assessor import Assessment, assess, parse_answer
+from app.services.assessor import Assessment, AssessorError, assess, parse_answer
 from app.services.detector import DetectorError, combine
 
 ANSWER = {
@@ -81,25 +81,44 @@ def test_without_key_nothing_is_sent(monkeypatch):
 
     monkeypatch.setattr(assessor.settings, "gemini_api_key", "")
     monkeypatch.setattr(assessor.httpx, "Client", forbidden)
-    assert assess(b"photo") is None
+    with pytest.raises(AssessorError, match="не задан"):
+        assess(b"photo")
+
+
+def google_error(code, **error) -> httpx.Response:
+    return httpx.Response(code, json={"error": {"code": code, "message": "secret-key", **error}})
 
 
 @pytest.mark.parametrize(
-    "response",
+    ("response", "reason"),
     [
-        httpx.Response(429),
-        httpx.Response(403),
-        httpx.Response(200, content=b"not json"),
-        httpx.Response(200, json={"candidates": []}),
-        httpx.Response(200, json=reply("not json")),
-        httpx.Response(200, json=reply({**ANSWER, "severity": 9})),
-        httpx.Response(200, json=reply({**ANSWER, "defect_type": "tree"})),
+        (httpx.Response(429), r"лимит запросов \(429\)"),
+        (google_error(401, details=[{"reason": "BAD"}]), r"не принял ключ \(401, BAD\)"),
+        (google_error(400, status="FAILED_PRECONDITION"), r"\(400, FAILED_PRECONDITION\)"),
+        (httpx.Response(404, json=[]), "не найдена"),
+        (httpx.Response(503), "перегружен"),
+        (httpx.Response(200, content=b"not json"), "разобрать"),
+        (httpx.Response(200, json={"candidates": []}), "разобрать"),
+        (httpx.Response(200, json=reply("not json")), "разобрать"),
+        (httpx.Response(200, json=reply({**ANSWER, "severity": 9})), "разобрать"),
+        (httpx.Response(200, json=reply({**ANSWER, "defect_type": "tree"})), "разобрать"),
     ],
 )
-def test_any_failure_falls_back_and_never_logs_the_key(gemini, caplog, response):
+def test_any_failure_is_explained_and_never_shows_the_key(gemini, caplog, response, reason):
     gemini(lambda request: response)
-    assert assess(b"photo") is None
-    assert "skipped" in caplog.text and "secret-key" not in caplog.text
+    with pytest.raises(AssessorError, match=reason) as caught:
+        assess(b"photo")
+    assert "skipped" in caplog.text
+    assert "secret-key" not in caplog.text + str(caught.value)
+
+
+def test_timeout_is_explained(gemini):
+    def slow(request):
+        raise httpx.ReadTimeout("slow")
+
+    gemini(slow)
+    with pytest.raises(AssessorError, match="вовремя"):
+        assess(b"photo")
 
 
 def test_size_needs_a_visible_scale_and_manholes_have_none():
@@ -176,6 +195,13 @@ def test_one_service_is_enough(monkeypatch):
     monkeypatch.setattr(detector, "detect", broken)
     monkeypatch.setattr(detector, "assess", lambda *_: Assessment(**ANSWER))
     assert detector.analyze_road_image(b"x")["defects"][0]["severity"] == 4
-    monkeypatch.setattr(detector, "assess", lambda *_: None)
+
+    def ungraded(*_):
+        raise AssessorError("нет ключа")
+
+    monkeypatch.setattr(detector, "assess", ungraded)
     with pytest.raises(DetectorError, match="недоступен"):
         detector.analyze_road_image(b"x")
+    monkeypatch.setattr(detector, "detect", lambda _: detection(found()))
+    rough = detector.analyze_road_image(b"x")
+    assert rough["vision_error"] == "нет ключа" and rough["agreement"] is None
