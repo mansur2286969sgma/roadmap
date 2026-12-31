@@ -1,5 +1,7 @@
 import io
 import json
+import threading
+import time
 
 import httpx
 import pytest
@@ -58,7 +60,6 @@ def gemini(monkeypatch):
 
     def install(handler):
         monkeypatch.setattr(assessor.settings, "gemini_api_key", "secret-key")
-        monkeypatch.setattr(assessor.time, "sleep", lambda seconds: None)
         monkeypatch.setattr(
             assessor.httpx,
             "Client",
@@ -143,10 +144,45 @@ def asked_models(gemini, answers) -> tuple[list[str], str | None]:
     return asked, None
 
 
-def test_overload_is_retried_and_then_goes_to_spare_models(gemini):
-    assert asked_models(gemini, {"3.7-flash": [503, 200]}) == (["3.7-flash"] * 2, None)
-    asked = asked_models(gemini, {"3.7-flash": [503, 503], "3.8-flash": [404], "3.6-flash": [200]})
-    assert asked == (["3.7-flash", "3.7-flash", "3.8-flash", "3.6-flash"], None)
+def test_overload_goes_to_spare_models_and_back_to_the_main_one(gemini):
+    asked = asked_models(gemini, {"3.7-flash": [503], "3.8-flash": [404], "3.6-flash": [200]})
+    assert asked == (["3.7-flash", "3.8-flash", "3.6-flash"], None)
+    models = ["3.7-flash", "3.8-flash", "3.6-flash", "3.5-flash-lite", "3.7-flash"]
+    assert asked_models(gemini, {"3.7-flash": [503, 200]}) == (models, None)
+    asked, problem = asked_models(gemini, {"3.7-flash": [503, 503]})
+    assert asked == models and "перегружен" in problem
+
+
+def test_silent_model_gets_a_rival_and_the_first_answer_wins(gemini, monkeypatch):
+    monkeypatch.setattr(assessor, "RIVAL_AFTER_SECONDS", 0.05)
+    release = threading.Event()
+
+    def handler(request):
+        if "3.7" in request.url.path:
+            release.wait(5)  # the main model hangs
+            return httpx.Response(503)
+        return httpx.Response(200, json=reply(ANSWER))
+
+    gemini(handler)
+    started = time.monotonic()
+    assert assess(b"photo").defects[0].severity == 4
+    assert time.monotonic() - started < 2
+    release.set()
+
+
+def test_everything_silent_ends_at_the_deadline(gemini, monkeypatch):
+    monkeypatch.setattr(assessor, "RIVAL_AFTER_SECONDS", 0.02)
+    monkeypatch.setattr(assessor, "TOTAL_SECONDS", 0.3)
+    release = threading.Event()
+
+    def handler(request):
+        release.wait(5)
+        return httpx.Response(503)
+
+    gemini(handler)
+    with pytest.raises(AssessorError, match="вовремя"):
+        assess(b"photo")
+    release.set()
 
 
 def test_used_up_limit_skips_the_model_and_a_wrong_key_stops_at_once(gemini):

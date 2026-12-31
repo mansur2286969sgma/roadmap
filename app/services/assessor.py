@@ -11,8 +11,9 @@ The assessment is optional. Without a key, or when the service fails, ``assess``
 import base64
 import json
 import logging
-import random
 import time
+from collections import deque
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from typing import Annotated
 
 import httpx
@@ -23,10 +24,10 @@ from app.schemas import DefectType
 
 log = logging.getLogger(__name__)
 API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-ATTEMPT_SECONDS = 45.0
-# The person is waiting: all attempts together must fit into this time.
+# The person is waiting: all models together must fit into this time.
 TOTAL_SECONDS = 75.0
-RETRY_PAUSE = 1.5
+# A model silent for this long gets a rival: the next model is asked too, the first answer wins.
+RIVAL_AFTER_SECONDS = 15.0
 
 PROMPT = """You are a road inspector. Grade the road surface defects in the photo, each one separately.
 
@@ -261,6 +262,41 @@ def ask(model: str, payload: dict, timeout: float) -> Grading:
         raise AttemptFailed("ответ модели не удалось разобрать") from error
 
 
+def first_answer(models: list[str], payload: dict) -> Grading:
+    """Ask the models in turn without waiting for a slow one to give up."""
+    deadline = time.monotonic() + TOTAL_SECONDS
+    queue, running = deque(models), {}
+    first_problem, retried = None, False
+    pool = ThreadPoolExecutor(max_workers=len(models) + 1)
+    try:
+        while queue or running:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            if queue:
+                model = queue.popleft()
+                running[pool.submit(ask, model, payload, left)] = model
+            pause = min(RIVAL_AFTER_SECONDS, left) if queue else left
+            done: set[Future] = wait(running, timeout=pause, return_when=FIRST_COMPLETED).done
+            for future in done:
+                model = running.pop(future)
+                try:
+                    return future.result()
+                except AttemptFailed as error:
+                    log.warning("Gemini %s failed: %s", model, error)
+                    first_problem = first_problem or str(error)
+                    if error.final:
+                        raise AssessorError(str(error)) from error
+                    if error.overloaded and model == models[0] and not retried and len(models) > 1:
+                        retried = True
+                        queue.append(model)  # by then the overload may be over
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    for model in running.values():
+        log.warning("Gemini %s failed: no answer in time", model)
+    raise AssessorError(first_problem or "Google не ответил вовремя")
+
+
 def assess(
     image_bytes: bytes,
     mime_type: str = "image/jpeg",
@@ -295,26 +331,5 @@ def assess(
     models = [settings.gemini_model]
     if fallback:
         spare = [name.strip() for name in settings.gemini_fallback_models.split(",")]
-        # The main model gets a second chance: overload often lasts a second or two.
         models = list(dict.fromkeys(models + [name for name in spare if name]))
-        models.insert(1, settings.gemini_model)
-    deadline = time.monotonic() + TOTAL_SECONDS
-    first_problem, exhausted = None, set()
-    for number, model in enumerate(models):
-        if model in exhausted:
-            continue
-        left = deadline - time.monotonic()
-        if left < 5:
-            break
-        try:
-            return ask(model, payload, min(ATTEMPT_SECONDS, left))
-        except AttemptFailed as error:
-            log.warning("Gemini %s failed: %s", model, error)
-            first_problem = first_problem or str(error)
-            if error.final:
-                break
-            if not error.overloaded:
-                exhausted.add(model)
-            elif number == 0 and fallback:
-                time.sleep(RETRY_PAUSE * random.uniform(0.7, 1.3))
-    raise AssessorError(first_problem)
+    return first_answer(models, payload)
