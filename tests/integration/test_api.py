@@ -1,6 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from app.config import settings
 from app.database import get_session
 from app.main import app
 
@@ -180,8 +181,6 @@ def test_detect_endpoints_validate_and_report_service_errors(client, monkeypatch
 
 
 def test_admin_token_protects_mutations(client, monkeypatch):
-    from app.config import settings
-
     defect_id = client.post("/reports", json=payload()).json()["defect_id"]
     monkeypatch.setattr(settings, "admin_token", "secret-token")
     assert client.get("/stats").json()["admin_required"] is True
@@ -198,7 +197,6 @@ def test_admin_token_protects_mutations(client, monkeypatch):
 
 
 def test_rate_limit_returns_429(client, monkeypatch):
-    from app.config import settings
     from app.security import limiter
 
     limiter.reset()
@@ -245,3 +243,45 @@ def test_road_condition_endpoint(client):
     client.post("/reports", json=payload())
     zone = client.get("/road-condition").json()["zones"][0]
     assert zone["open_count"] == 1 and zone["score"] < 100
+
+
+def test_reports_far_from_the_city_are_rejected(client, monkeypatch):
+    far = {**payload(), "lat": 51.16, "lon": 71.47}  # Astana
+    rejected = client.post("/reports", json=far)
+    assert rejected.status_code == 422
+    assert "Петропавловск" in rejected.json()["detail"]
+
+    monkeypatch.setattr(settings, "city_radius_km", 0)  # the limit is off
+    assert client.post("/reports", json=far).status_code == 201
+
+
+def test_page_headers_and_link_preview(client):
+    page = client.get("/")
+    policy = page.headers["content-security-policy"]
+    assert "script-src 'self' 'sha256-" in policy
+    assert "unsafe-inline" not in policy.split("script-src")[1].split(";")[0]
+    assert page.headers["cache-control"] == "no-cache"
+    assert "{{origin}}" not in page.text
+    assert 'content="http://testserver/static/og.jpg"' in page.text
+
+    script = client.get("/static/js/main.js")
+    assert script.headers["cache-control"] == "no-cache"
+    etag = {"If-None-Match": script.headers["etag"]}
+    assert client.get("/static/js/main.js", headers=etag).status_code == 304
+    assert client.get("/static/og.jpg").headers["content-type"] == "image/jpeg"
+
+
+def test_detect_preview_passes_the_page_language(client, monkeypatch):
+    seen = []
+
+    def analyze(data, mime, language):
+        seen.append(language)
+        raise ValueError("stop")
+
+    monkeypatch.setattr("app.api.routes.analyze_road_image", analyze)
+    files = {"file": ("road.jpg", b"image", "image/jpeg")}
+    for language in ("en", "ru"):
+        client.post("/detect/preview", files=files, data={"language": language})
+    assert seen == ["en", "ru"]
+    wrong = client.post("/detect/preview", files=files, data={"language": "xx"})
+    assert wrong.status_code == 422

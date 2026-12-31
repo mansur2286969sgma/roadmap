@@ -64,7 +64,7 @@ def image_size(data: bytes) -> tuple[int, int] | None:
     try:
         with Image.open(io.BytesIO(data)) as image:
             return image.size
-    except (UnidentifiedImageError, OSError):
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
         return None
 
 
@@ -299,7 +299,9 @@ def combine(
     return {**detection, "defects": result, "agreement": agreement}
 
 
-def analyze_road_image(image_bytes: bytes, mime_type: str = "image/jpeg") -> dict[str, Any]:
+def analyze_road_image(
+    image_bytes: bytes, mime_type: str = "image/jpeg", language: str = "ru"
+) -> dict[str, Any]:
     """Detect defects, then grade each one. One service may fail as long as the other answers.
 
     ``vision_error`` says why there are no grades from the vision model.
@@ -317,7 +319,7 @@ def analyze_road_image(image_bytes: bytes, mime_type: str = "image/jpeg") -> dic
             break
         regions.append(region(defect["bbox"], size))
     try:
-        grading = assess(image_bytes, mime_type, regions)
+        grading = assess(image_bytes, mime_type, regions, language=language)
     except AssessorError as error:
         vision_error = str(error)
         if failure:

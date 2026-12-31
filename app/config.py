@@ -8,6 +8,8 @@ class Settings(BaseSettings):
     dedup_radius_m: float = 15.0
     map_lat: float = 54.8733
     map_lon: float = 69.15
+    # Reports farther than this from the map centre are refused; 0 turns the check off.
+    city_radius_km: float = 40.0
     demo_bbox: str = "69.10,54.84,69.22,54.92"
     # Public demo protection. Empty token and zero limits keep local behaviour unchanged.
     admin_token: str = ""

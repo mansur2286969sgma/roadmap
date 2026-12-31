@@ -14,6 +14,7 @@ from app.config import settings
 WINDOW_SECONDS = 3600
 DAY_SECONDS = 24 * 3600
 EVERYONE = "*"
+MAX_TRACKED = 5000
 
 
 def require_admin(x_admin_token: Annotated[str | None, Header()] = None) -> None:
@@ -51,6 +52,10 @@ class RateLimiter:
             return
         moment = time.monotonic() if now is None else now
         with self._lock:
+            if len(self._hits) > MAX_TRACKED:  # visitors who left long ago
+                gone = moment - DAY_SECONDS
+                for key in [k for k, h in self._hits.items() if not h or h[-1] <= gone]:
+                    del self._hits[key]
             hits = self._hits[(bucket, client)]
             while hits and hits[0] <= moment - window:
                 hits.popleft()

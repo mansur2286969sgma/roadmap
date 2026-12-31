@@ -18,6 +18,8 @@ from app.config import settings
 from app.models import Defect, Photo, Report, StatusHistory
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+# A small file may unpack into gigabytes, and the server has one.
+MAX_PIXELS = 60_000_000
 MAX_SIDE = 1600
 THUMB_SIDE = 360
 ALLOWED_FORMATS = {"JPEG", "MPO", "PNG", "WEBP"}
@@ -39,6 +41,9 @@ def process_image(data: bytes) -> tuple[bytes, bytes, int, int]:
         with Image.open(io.BytesIO(data)) as source:
             if source.format not in ALLOWED_FORMATS:
                 raise ValueError("Поддерживаются фото JPG, PNG и WebP")
+            check_pixels(source)
+            # JPEG can be decoded at a fraction of its size, which saves most of the memory.
+            source.draft("RGB", (MAX_SIDE, MAX_SIDE))
             image = ImageOps.exif_transpose(source).convert("RGB")
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as error:
         raise ValueError("Не удалось прочитать изображение") from error
@@ -46,6 +51,17 @@ def process_image(data: bytes) -> tuple[bytes, bytes, int, int]:
     thumb = image.copy()
     thumb.thumbnail((THUMB_SIDE, THUMB_SIDE), Image.Resampling.LANCZOS)
     return _jpeg(image, 82), _jpeg(thumb, 78), image.width, image.height
+
+
+def check_pixels(image: Image.Image) -> None:
+    if image.width * image.height > MAX_PIXELS:
+        raise ValueError("Слишком большое изображение: больше 60 мегапикселей")
+
+
+def delete_files(keys: list[str]) -> None:
+    for key in keys:
+        for thumb in (False, True):
+            photo_file(key, thumb).unlink(missing_ok=True)
 
 
 def _jpeg(image: Image.Image, quality: int) -> bytes:

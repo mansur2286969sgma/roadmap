@@ -195,3 +195,21 @@ def test_day_budget_covers_recognition_and_repair_checks(client, monkeypatch):
     assert client.post("/detect/preview", files=image_file()).status_code == 429
     assert client.post("/photos/1/check").status_code == 429
     limiter.reset()
+
+
+def test_admin_deletes_a_defect_with_its_files(client, monkeypatch, tmp_path):
+    created = report(client)
+    client.post(
+        f"/reports/{created['id']}/photo",
+        files=image_file(),
+        data={"token": created["tracking_token"]},
+    )
+    assert list(tmp_path.rglob("*.*"))
+    monkeypatch.setattr(settings, "admin_token", "secret")
+    url = f"/defects/{created['defect_id']}"
+
+    assert client.delete(url).status_code == 401
+    assert client.delete(url, headers={"X-Admin-Token": "secret"}).status_code == 204
+    assert client.get(url).status_code == 404
+    assert not [path for path in tmp_path.rglob("*") if path.is_file()]
+    assert client.delete(url, headers={"X-Admin-Token": "secret"}).status_code == 404

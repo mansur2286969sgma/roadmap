@@ -3,6 +3,7 @@ import io
 import pytest
 from PIL import Image
 
+from app.services import photos
 from app.services.photos import MAX_SIDE, THUMB_SIDE, photo_file, process_image
 
 
@@ -58,3 +59,11 @@ def test_gif_is_not_accepted():
 def test_photo_keys_cannot_escape_storage(key):
     with pytest.raises(LookupError):
         photo_file(key, thumb=False)
+
+
+def test_huge_image_is_rejected_before_decoding(monkeypatch):
+    monkeypatch.setattr(photos, "MAX_PIXELS", 100)
+    buffer = io.BytesIO()
+    Image.new("RGB", (40, 40)).save(buffer, "PNG")
+    with pytest.raises(ValueError, match="большое"):
+        photos.check_pixels(Image.open(io.BytesIO(buffer.getvalue())))

@@ -318,7 +318,7 @@ def test_detector_boxes_are_sent_to_the_model_as_numbered_regions(monkeypatch):
     Image.new("RGB", SIZE).save(image, "JPEG")
     sent = []
 
-    def grading(data, mime, regions):
+    def grading(data, mime, regions, **_):
         sent.append(regions)
         return Grading()
 
@@ -334,10 +334,10 @@ def test_one_service_is_enough(monkeypatch):
         raise DetectorError("недоступен")
 
     monkeypatch.setattr(detector, "detect", broken)
-    monkeypatch.setattr(detector, "assess", lambda *_: Grading(defects=[grade()]))
+    monkeypatch.setattr(detector, "assess", lambda *_, **__: Grading(defects=[grade()]))
     assert detector.analyze_road_image(b"x")["defects"][0]["severity"] == 4
 
-    def ungraded(*_):
+    def ungraded(*_, **__):
         raise AssessorError("нет ключа")
 
     monkeypatch.setattr(detector, "assess", ungraded)
@@ -346,3 +346,9 @@ def test_one_service_is_enough(monkeypatch):
     monkeypatch.setattr(detector, "detect", lambda _: detection(found()))
     rough = detector.analyze_road_image(b"x")
     assert rough["vision_error"] == "нет ключа" and rough["agreement"] is None
+
+
+def test_prompt_asks_for_reasons_in_the_page_language():
+    russian, english = (assessor.build_prompt([], language) for language in ("ru", "en"))
+    assert russian != english
+    assert "{language}" not in russian + english

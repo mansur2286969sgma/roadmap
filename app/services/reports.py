@@ -1,14 +1,15 @@
 import secrets
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.models import Defect, Report, StatusHistory
+from app.models import Defect, Photo, Report, StatusHistory
 from app.repositories.defects import nearby, point, recenter
 from app.schemas import DefectType, ReportInput
 from app.services.costs import merge_area
+from app.services.export import STATUS_LABELS
 
 TRANSITIONS: dict[str, set[str]] = {
     "new": {"confirmed"},
@@ -21,7 +22,8 @@ ROAD_RANK: dict[str, int] = {"local": 0, "main": 1, "arterial": 2}
 
 def validate_transition(old: str, new: str) -> None:
     if new not in TRANSITIONS.get(old, set()):
-        raise ValueError(f"Недопустимый переход: {old} → {new}")
+        names = (STATUS_LABELS.get(old, old), STATUS_LABELS.get(new, new))
+        raise ValueError("Нельзя сменить статус «{}» на «{}»".format(*names))
 
 
 def create_report(
@@ -87,3 +89,16 @@ def change_status(
     defect.updated_at = now
     session.flush()
     return defect
+
+
+def delete_defect(session: Session, defect_id: int) -> list[str]:
+    """Remove a defect with everything attached (spam, tests). Returns keys of its photo files."""
+    defect = session.scalar(select(Defect).where(Defect.id == defect_id).with_for_update())
+    if defect is None:
+        raise LookupError("Дефект не найден")
+    keys = list(session.scalars(select(Photo.file_key).where(Photo.defect_id == defect_id)))
+    for model in (Photo, Report, StatusHistory):
+        session.execute(delete(model).where(model.defect_id == defect_id))
+    session.delete(defect)
+    session.flush()
+    return keys

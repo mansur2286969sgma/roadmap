@@ -1,7 +1,7 @@
 from collections import Counter
 from datetime import UTC, datetime
 from secrets import compare_digest
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
@@ -49,8 +49,8 @@ from app.services.export import defects_csv
 from app.services.planning import compare_budgets, optimize, require_repair, sensitivity
 from app.services.priority import ranked
 from app.services.repair_check import check_repair
-from app.services.reports import change_status, create_report
-from app.services.validation import parse_bbox
+from app.services.reports import change_status, create_report, delete_defect
+from app.services.validation import ensure_in_city, parse_bbox
 
 router = APIRouter()
 DB = Annotated[Session, Depends(get_session)]
@@ -62,6 +62,7 @@ AiDayLimit = Depends(ai_day_limit)
 
 @router.post("/reports", status_code=201, response_model=ReportCreated, dependencies=[ReportLimit])
 def post_report(data: ReportInput, db: DB) -> dict:
+    ensure_in_city(data.lat, data.lon)
     report = create_report(db, data)
     db.commit()
     return {"id": report.id, "defect_id": report.defect_id, "tracking_token": report.tracking_token}
@@ -73,7 +74,7 @@ def post_report(data: ReportInput, db: DB) -> dict:
     response_model=PhotoOutput,
     dependencies=[ReportLimit],
 )
-async def post_report_photo(
+def post_report_photo(
     report_id: int,
     db: DB,
     file: Annotated[UploadFile, File(description="Фото дефекта: JPG, PNG или WebP до 10 МБ")],
@@ -89,7 +90,7 @@ async def post_report_photo(
         raise HTTPException(404, "Сообщение не найдено")
     if db.scalar(select(Photo.id).where(Photo.report_id == report_id)) is not None:
         raise HTTPException(409, "К этому сообщению уже приложено фото")
-    photo = photos.store_photo(db, report.defect_id, await file.read(), "report", report_id)
+    photo = photos.store_photo(db, report.defect_id, file.file.read(), "report", report_id)
     db.commit()
     return photos.serialize(photo)
 
@@ -130,7 +131,7 @@ def patch_photo(photo_id: int, data: PhotoVisibility, db: DB) -> dict:
     response_model=PhotoOutput,
     dependencies=[Admin],
 )
-async def post_after_photo(
+def post_after_photo(
     defect_id: int,
     db: DB,
     file: Annotated[UploadFile, File(description="Фото после ремонта")],
@@ -138,7 +139,7 @@ async def post_after_photo(
 ) -> dict:
     """Фото «после ремонта» от администратора."""
     photos.ensure_defect(db, defect_id)
-    photo = photos.store_photo(db, defect_id, await file.read(), "after", caption=caption)
+    photo = photos.store_photo(db, defect_id, file.file.read(), "after", caption=caption)
     db.commit()
     return photos.serialize(photo)
 
@@ -237,6 +238,14 @@ def patch_status(defect_id: int, data: StatusInput, db: DB) -> dict:
     change_status(db, defect_id, data.status.value)
     db.commit()
     return get_defect(defect_id, db, settings.admin_token or None)
+
+
+@router.delete("/defects/{defect_id}", status_code=204, dependencies=[Admin])
+def remove_defect(defect_id: int, db: DB) -> None:
+    """Удаляет дефект вместе с сообщениями и фото. Восстановить нельзя."""
+    keys = delete_defect(db, defect_id)
+    db.commit()
+    photos.delete_files(keys)
 
 
 @router.get("/settings/weights", response_model=Weights)
@@ -342,15 +351,16 @@ def analytics(db: DB) -> dict:
     return summarize(ranked(db), dates, today=datetime.now(UTC).date())
 
 
+Language = Literal["ru", "en"]
 Upload = Annotated[UploadFile, File(description="Фото дороги: JPG, PNG или WebP до 10 МБ")]
 
 
-async def _analyze(file: UploadFile) -> dict:
+async def _analyze(file: UploadFile, language: str = "ru") -> dict:
     image_bytes = await file.read()
     validate_image(file.content_type, image_bytes)
     try:
         # Recognition takes seconds: in a worker thread it does not freeze the site for others.
-        return await run_in_threadpool(analyze_road_image, image_bytes, file.content_type)
+        return await run_in_threadpool(analyze_road_image, image_bytes, file.content_type, language)
     except DetectorError as error:
         raise HTTPException(502, str(error)) from error
 
@@ -364,6 +374,7 @@ async def detect_and_report(
     road_class: Annotated[RoadClass, Form()] = RoadClass.local,
 ) -> dict:
     """Распознаёт дефекты на фото и сразу регистрирует их как сообщения."""
+    ensure_in_city(lat, lon)
     analysis = await _analyze(file)
     # Nobody checks this path by hand, so unrecognised and doubtful finds are skipped.
     detected = [d for d in analysis["defects"] if d["defect_type"] and not d.get("doubted")]
@@ -388,9 +399,9 @@ async def detect_and_report(
 
 
 @router.post("/detect/preview", dependencies=[DetectLimit, AiDayLimit])
-async def detect_preview(file: Upload) -> dict:
-    """Только распознавание, без записи в базу."""
-    analysis = await _analyze(file)
+async def detect_preview(file: Upload, language: Annotated[Language, Form()] = "ru") -> dict:
+    """Только распознавание, без записи в базу. language — язык объяснений ИИ."""
+    analysis = await _analyze(file, language)
     return {
         "status": "success",
         "detected_count": len(analysis["defects"]),
