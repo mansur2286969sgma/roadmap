@@ -18,8 +18,10 @@ import {
 import { planViews, state } from "../core/state.js";
 import { busy, notice } from "../core/ui.js";
 import { refresh } from "../main.js";
+import { appealHtml, bindAppeal } from "./appeal.js";
 import {
   afterPhotoForm,
+  checkRepair,
   galleryHtml,
   reportsHtml,
   setPhotoHidden,
@@ -27,13 +29,31 @@ import {
 } from "./photos.js";
 import { invalidatePlan } from "./planner.js";
 
+let openId = null;
+
+/** Compare both photos and show the result, unless the card was closed meanwhile. */
+async function runRepairCheck(id, photoId) {
+  const block = $(".repair-check");
+  if (!block) return;
+  block.innerHTML = '<p class="loading-inline">ИИ сравнивает фото до и после, это до минуты…</p>';
+  try {
+    await checkRepair(photoId);
+  } catch (error) {
+    notice(error.message);
+  }
+  if ($("#defect-dialog").open && openId === id) await openDefect(id);
+}
+
 export async function openDefect(id) {
+  openId = id;
   const dialog = $("#defect-dialog"),
     body = $("#defect-detail");
   if (!dialog.open) dialog.showModal();
   body.innerHTML = '<p class="loading-inline">Загружаем объяснение…</p>';
   try {
     const live = await api(`/defects/${id}`);
+    // A direct link opens the card before the site knows whether the visitor is the admin.
+    await state.refreshing?.catch(() => {});
     const context =
       state.activeView === "planner"
         ? planViews.get("main")?.plan
@@ -61,7 +81,13 @@ export async function openDefect(id) {
       )
       .join(
         "",
-      )}<p class="detail-caption">${snapshot ? `Сценарий: ${escapeHtml(state.scenarioName)}. ` : "Общие веса. "}Вклад = фактор × вес × опасность типа. Сумма вкладов: ${score(d.priority)} из 1.<br>Первое сообщение: ${new Date(d.first_reported_at).toLocaleDateString("ru-RU")}. ${areaText(d)}. Ремонт ${moneyRange(d)}: ориентир по условным расценкам, а не смета.</p>${nextStatus[d.status] && state.adminRequired && !adminToken() ? '<p class="detail-caption admin-note">🔒 Демо-версия: смена статуса доступна администратору.</p>' : ""}${nextStatus[d.status] ? `<form class="detail-status-form" id="status-form"><label>Следующий статус<select name="status"><option value="${nextStatus[d.status]}">${statuses[nextStatus[d.status]]}</option></select></label><button type="submit" class="button primary">Обновить</button></form>` : '<p class="detail-caption">Дефект устранён. Новое сообщение создаст новый дефект.</p>'}<ul class="history-list">${d.status_history.map((h) => `<li>${new Date(h.changed_at).toLocaleString("ru-RU")} · ${statuses[h.old_status]} → ${statuses[h.new_status]}</li>`).join("")}</ul>${afterPhotoForm(d)}`;
+      )}<p class="detail-caption">${snapshot ? `Сценарий: ${escapeHtml(state.scenarioName)}. ` : "Общие веса. "}Вклад = фактор × вес × опасность типа. Сумма вкладов: ${score(d.priority)} из 1.<br>Первое сообщение: ${new Date(d.first_reported_at).toLocaleDateString("ru-RU")}. ${areaText(d)}. Ремонт ${moneyRange(d)}: ориентир по условным расценкам, а не смета.</p>${nextStatus[d.status] && state.adminRequired && !adminToken() ? '<p class="detail-caption admin-note">🔒 Демо-версия: смена статуса доступна администратору.</p>' : ""}${nextStatus[d.status] ? `<form class="detail-status-form" id="status-form"><label>Следующий статус<select name="status"><option value="${nextStatus[d.status]}">${statuses[nextStatus[d.status]]}</option></select></label><button type="submit" class="button primary">Обновить</button></form>` : '<p class="detail-caption">Дефект устранён. Новое сообщение создаст новый дефект.</p>'}<ul class="history-list">${d.status_history.map((h) => `<li>${new Date(h.changed_at).toLocaleString("ru-RU")} · ${statuses[h.old_status]} → ${statuses[h.new_status]}</li>`).join("")}</ul>${appealHtml(d)}${afterPhotoForm(d)}`;
+    bindAppeal();
+    body
+      .querySelector("[data-check-repair]")
+      ?.addEventListener("click", (event) =>
+        runRepairCheck(id, Number(event.currentTarget.dataset.checkRepair)),
+      );
     body.querySelectorAll("[data-photo-toggle]").forEach((button) =>
       button.addEventListener("click", async () => {
         button.disabled = true;
@@ -83,9 +109,10 @@ export async function openDefect(id) {
       afterForm.addEventListener("submit", (event) => {
         event.preventDefault();
         busy(afterForm, async () => {
-          await uploadAfterPhoto(id, afterForm);
+          const photo = await uploadAfterPhoto(id, afterForm);
           await refresh();
           await openDefect(id);
+          runRepairCheck(id, photo.id); // without a photo "before" there is no block to fill
         });
       });
     const form = $("#status-form");

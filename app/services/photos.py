@@ -99,6 +99,8 @@ def serialize(photo: Photo) -> dict:
         "height": photo.height,
         "caption": photo.caption,
         "hidden": photo.hidden,
+        "verdict": photo.verdict,
+        "verdict_note": photo.verdict_note,
         "created_at": photo.created_at,
     }
 
@@ -108,6 +110,16 @@ def defect_photos(session: Session, defect_id: int, include_hidden: bool = False
     if not include_hidden:
         query = query.where(Photo.hidden.is_(False))
     return [serialize(p) for p in session.scalars(query)]
+
+
+def photo_before(session: Session, defect_id: int) -> Photo | None:
+    """The latest visible photo from residents: what the repair is compared with."""
+    return session.scalar(
+        select(Photo)
+        .where(Photo.defect_id == defect_id, Photo.kind == "report", Photo.hidden.is_(False))
+        .order_by(Photo.created_at.desc(), Photo.id.desc())
+        .limit(1)
+    )
 
 
 def cover_thumbs(session: Session) -> dict[int, str]:

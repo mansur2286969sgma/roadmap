@@ -28,6 +28,7 @@ const ALIASES = { scanner: "report" };
 export function showView(route) {
   let [name, param = ""] = String(route || "").split("/");
   name = ALIASES[name] || name;
+  if (name === "defect" && Number(param)) openDefect(Number(param)); // a link from an appeal
   if (!$("#view-" + name) || (name === "track" && !param)) name = "map";
   const hash = name === "track" ? `#track/${param}` : "#" + name;
   const changed = name !== state.activeView;

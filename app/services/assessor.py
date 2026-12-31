@@ -13,6 +13,7 @@ import json
 import logging
 import time
 from collections import deque
+from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from typing import Annotated
 
@@ -69,7 +70,10 @@ Account for every number exactly once:
 defect once with all their numbers;
 - or put it in "not_defects" if there is no road defect: shadow, puddle on flat asphalt, patch in
 good condition, an ordinary flush manhole.
-Add at most 3 obvious defects that the detector missed, with an empty "regions"."""
+Then scan the whole road surface yourself, from the nearest edge to the far end and from the left
+side to the right. The detector often misses long broken edges, deep cracks with a step or water in
+them, and damage near the borders of the photo. Add every such defect of severity 2 or higher with
+an empty "regions" and its own box_2d, up to 4, but never one that is already numbered."""
 
 WITHOUT_REGIONS = """
 
@@ -177,12 +181,23 @@ SCHEMA = {
 }
 
 
-def parse_answer(data: dict) -> Grading:
-    """Read the model's JSON answer; raise ValueError when nothing in it is usable."""
+def answer_json(data: dict) -> dict:
+    """The JSON object the model wrote, without its thoughts."""
     try:
         parts = data["candidates"][0]["content"]["parts"]
         text = "".join(part.get("text", "") for part in parts if not part.get("thought"))
         answer = json.loads(text)
+    except (KeyError, IndexError, TypeError, AttributeError) as error:
+        raise ValueError("unexpected answer") from error
+    if not isinstance(answer, dict):
+        raise ValueError("unexpected answer")
+    return answer
+
+
+def parse_answer(data: dict) -> Grading:
+    """Read the model's JSON answer; raise ValueError when nothing in it is usable."""
+    answer = answer_json(data)
+    try:
         raw = answer["defects"]
         grading = Grading(not_defects=answer.get("not_defects") or [])
     except (KeyError, IndexError, TypeError, AttributeError, ValidationError) as error:
@@ -238,7 +253,7 @@ class AttemptFailed(Exception):
         self.overloaded = overloaded  # the same model may answer in a moment
 
 
-def ask(model: str, payload: dict, timeout: float) -> Grading:
+def ask[T](model: str, payload: dict, timeout: float, parse: Callable[[dict], T]) -> T:
     """One request to one model."""
     try:
         with httpx.Client(timeout=timeout) as client:
@@ -248,7 +263,7 @@ def ask(model: str, payload: dict, timeout: float) -> Grading:
                 headers={"x-goog-api-key": settings.gemini_api_key},
             )
             response.raise_for_status()
-            return parse_answer(response.json())
+            return parse(response.json())
     except httpx.HTTPStatusError as error:
         code = error.response.status_code
         raise AttemptFailed(
@@ -262,7 +277,7 @@ def ask(model: str, payload: dict, timeout: float) -> Grading:
         raise AttemptFailed("ответ модели не удалось разобрать") from error
 
 
-def first_answer(models: list[str], payload: dict) -> Grading:
+def first_answer[T](models: list[str], payload: dict, parse: Callable[[dict], T]) -> T:
     """Ask the models in turn without waiting for a slow one to give up."""
     deadline = time.monotonic() + TOTAL_SECONDS
     queue, running = deque(models), {}
@@ -275,7 +290,7 @@ def first_answer(models: list[str], payload: dict) -> Grading:
                 break
             if queue:
                 model = queue.popleft()
-                running[pool.submit(ask, model, payload, left)] = model
+                running[pool.submit(ask, model, payload, left, parse)] = model
             pause = min(RIVAL_AFTER_SECONDS, left) if queue else left
             done: set[Future] = wait(running, timeout=pause, return_when=FIRST_COMPLETED).done
             for future in done:
@@ -297,39 +312,43 @@ def first_answer(models: list[str], payload: dict) -> Grading:
     raise AssessorError(first_problem or "Google не ответил вовремя")
 
 
-def assess(
-    image_bytes: bytes,
-    mime_type: str = "image/jpeg",
-    regions: list[list[int]] | None = None,
+def ask_models[T](
+    images: list[tuple[str, bytes]],
+    prompt: str,
+    schema: dict,
+    parse: Callable[[dict], T],
     fallback: bool = True,
-) -> Grading:
-    """Grade the numbered regions (or everything visible when there are none).
+) -> T:
+    """Show (mime type, bytes) images to the models and return the first usable answer.
 
     ``fallback=False`` asks the main model once: an accuracy check must not mix models.
     """
     if not settings.gemini_api_key:
         raise AssessorError("ключ GEMINI_API_KEY не задан")
+    pictures = [
+        {"inline_data": {"mime_type": mime, "data": base64.b64encode(image).decode()}}
+        for mime, image in images
+    ]
     payload = {
-        "contents": [
-            {
-                "parts": [
-                    {
-                        "inline_data": {
-                            "mime_type": mime_type,
-                            "data": base64.b64encode(image_bytes).decode(),
-                        }
-                    },
-                    {"text": build_prompt(regions or [])},
-                ]
-            }
-        ],
+        "contents": [{"parts": [*pictures, {"text": prompt}]}],
         "generationConfig": {
             "responseMimeType": "application/json",
-            "responseJsonSchema": SCHEMA,
+            "responseJsonSchema": schema,
         },
     }
     models = [settings.gemini_model]
     if fallback:
         spare = [name.strip() for name in settings.gemini_fallback_models.split(",")]
         models = list(dict.fromkeys(models + [name for name in spare if name]))
-    return first_answer(models, payload)
+    return first_answer(models, payload, parse)
+
+
+def assess(
+    image_bytes: bytes,
+    mime_type: str = "image/jpeg",
+    regions: list[list[int]] | None = None,
+    fallback: bool = True,
+) -> Grading:
+    """Grade the numbered regions (or everything visible when there are none)."""
+    prompt = build_prompt(regions or [])
+    return ask_models([(mime_type, image_bytes)], prompt, SCHEMA, parse_answer, fallback)

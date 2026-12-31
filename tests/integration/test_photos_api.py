@@ -7,6 +7,8 @@ from PIL import Image
 from app.config import settings
 from app.database import get_session
 from app.main import app
+from app.services.assessor import AssessorError
+from app.services.repair_check import RepairCheck
 
 
 @pytest.fixture
@@ -108,3 +110,56 @@ def test_invalid_photo_is_rejected_without_side_effects(client, tmp_path):
     )
     assert bad.status_code == 422
     assert list(tmp_path.iterdir()) == []
+
+
+def test_repair_check_compares_both_photos_and_keeps_the_status(client, monkeypatch):
+    created = report(client)
+    path = f"/defects/{created['defect_id']}/photos"
+    monkeypatch.setattr(settings, "admin_token", "admin")
+    admin = {"X-Admin-Token": "admin"}
+    after = client.post(path, files=image_file((40, 140, 90)), headers=admin).json()
+    check = f"/photos/{after['id']}/check"
+    assert client.post(check).status_code == 401
+    assert client.post(check, headers=admin).status_code == 409  # nothing to compare with
+
+    before = client.post(
+        f"/reports/{created['id']}/photo",
+        files=image_file(),
+        data={"token": created["tracking_token"]},
+    ).json()
+    assert client.post(f"/photos/{before['id']}/check", headers=admin).status_code == 404
+
+    def busy(*_):
+        raise AssessorError("сервис Google перегружен (503)")
+
+    monkeypatch.setattr("app.api.routes.check_repair", busy)
+    failed = client.post(check, headers=admin)
+    assert failed.status_code == 502 and "503" in failed.json()["detail"]
+
+    seen = []
+
+    def fixed(before_bytes, after_bytes, defect_type):
+        seen.append((before_bytes != after_bytes, defect_type))
+        return RepairCheck(verdict="fixed", note="Ровная заплатка")
+
+    monkeypatch.setattr("app.api.routes.check_repair", fixed)
+    assert client.post(check, headers=admin).json()["verdict"] == "fixed"
+    assert seen == [(True, "pothole")]
+    detail = client.get(f"/defects/{created['defect_id']}").json()
+    assert detail["status"] == "new"
+    notes = {p["kind"]: p["verdict_note"] for p in detail["photos"]}
+    assert notes == {"report": None, "after": "Ровная заплатка"}
+
+
+def test_day_budget_covers_recognition_and_repair_checks(client, monkeypatch):
+    from app.security import limiter
+
+    limiter.reset()
+    monkeypatch.setattr(settings, "ai_limit_per_day", 1)
+    monkeypatch.setattr(
+        "app.api.routes.analyze_road_image", lambda *_: {"defects": [], "annotated_image": None}
+    )
+    assert client.post("/detect/preview", files=image_file()).status_code == 200
+    assert client.post("/detect/preview", files=image_file()).status_code == 429
+    assert client.post("/photos/1/check").status_code == 429
+    limiter.reset()

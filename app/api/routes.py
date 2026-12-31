@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_session
-from app.models import AppSetting, Photo, Report
+from app.models import AppSetting, Defect, Photo, Report
 from app.repositories.defects import history, rates, table_cost, weights
 from app.schemas import (
     AreaSource,
@@ -38,15 +38,17 @@ from app.schemas import (
     TrackOutput,
     Weights,
 )
-from app.security import is_admin, rate_limit, require_admin
+from app.security import ai_day_limit, is_admin, rate_limit, require_admin
 from app.services import photos
 from app.services.analytics import summarize
+from app.services.assessor import AssessorError
 from app.services.condition import road_condition
 from app.services.costs import estimate
 from app.services.detector import DetectorError, analyze_road_image, validate_image
 from app.services.export import defects_csv
 from app.services.planning import compare_budgets, optimize, require_repair, sensitivity
 from app.services.priority import ranked
+from app.services.repair_check import check_repair
 from app.services.reports import change_status, create_report
 from app.services.validation import parse_bbox
 
@@ -55,6 +57,7 @@ DB = Annotated[Session, Depends(get_session)]
 Admin = Depends(require_admin)
 ReportLimit = Depends(rate_limit("reports", lambda: settings.report_limit_per_hour))
 DetectLimit = Depends(rate_limit("detect", lambda: settings.detect_limit_per_hour))
+AiDayLimit = Depends(ai_day_limit)
 
 
 @router.post("/reports", status_code=201, response_model=ReportCreated, dependencies=[ReportLimit])
@@ -138,6 +141,30 @@ async def post_after_photo(
     photo = photos.store_photo(db, defect_id, await file.read(), "after", caption=caption)
     db.commit()
     return photos.serialize(photo)
+
+
+@router.post(
+    "/photos/{photo_id}/check", response_model=PhotoOutput, dependencies=[Admin, AiDayLimit]
+)
+def post_repair_check(photo_id: int, db: DB) -> dict:
+    """ИИ сравнивает фото «после ремонта» с последним фото жителей. Статус не меняется."""
+    after = db.get(Photo, photo_id)
+    if after is None or after.kind != "after":
+        raise HTTPException(404, "Фото после ремонта не найдено")
+    before = photos.photo_before(db, after.defect_id)
+    if before is None:
+        raise HTTPException(409, "Сравнить не с чем: нет фото до ремонта")
+    pair = [photos.photo_file(photo.file_key, thumb=False) for photo in (before, after)]
+    if not all(path.exists() for path in pair):
+        raise HTTPException(404, "Файл фото не найден")
+    defect_type = db.get(Defect, after.defect_id).defect_type
+    try:
+        result = check_repair(*(path.read_bytes() for path in pair), defect_type)
+    except AssessorError as error:
+        raise HTTPException(502, f"ИИ не сравнил фото: {error}") from error
+    after.verdict, after.verdict_note = result.verdict.value, result.note or None
+    db.commit()
+    return photos.serialize(after)
 
 
 @router.get("/track/{token}", response_model=TrackOutput)
@@ -327,7 +354,7 @@ async def _analyze(file: UploadFile) -> dict:
         raise HTTPException(502, str(error)) from error
 
 
-@router.post("/detect", status_code=201, dependencies=[DetectLimit, ReportLimit])
+@router.post("/detect", status_code=201, dependencies=[ReportLimit, DetectLimit, AiDayLimit])
 async def detect_and_report(
     db: DB,
     file: Upload,
@@ -359,7 +386,7 @@ async def detect_and_report(
     return {"status": "success", "detected_count": len(detected), "reports": created}
 
 
-@router.post("/detect/preview", dependencies=[DetectLimit])
+@router.post("/detect/preview", dependencies=[DetectLimit, AiDayLimit])
 async def detect_preview(file: Upload) -> dict:
     """Только распознавание, без записи в базу."""
     analysis = await _analyze(file)

@@ -18,6 +18,27 @@ function tile(photo, admin) {
   return `<figure class="photo-tile${photo.hidden ? " is-hidden" : ""}">${image}<figcaption>${date(photo.created_at)}${photo.caption ? ` · ${escapeHtml(photo.caption)}` : ""}${action}</figcaption></figure>`;
 }
 
+const VERDICTS = {
+  fixed: ["Дефект устранён", "good"],
+  partial: ["Устранён не полностью", "warn"],
+  not_fixed: ["Дефект остался", "bad"],
+  different_place: ["Похоже, это другое место", "bad"],
+  unclear: ["ИИ не уверен", "warn"],
+};
+
+/** What the vision model says about the repair; an administrator can ask it (again). */
+function repairCheck(photo, admin) {
+  const [title, tone] = VERDICTS[photo.verdict] || [];
+  if (!title && !admin) return "";
+  const button = admin
+    ? `<button type="button" class="text-link" data-check-repair="${photo.id}">${title ? "Проверить ещё раз" : "Сравнить с помощью ИИ"}</button>`
+    : "";
+  const result = title
+    ? `<strong>Проверка ИИ: ${title}</strong>${photo.verdict_note ? `<p>${escapeHtml(photo.verdict_note)}</p>` : ""}<small>Подсказка по двум фото. Решение принимает человек.</small>`
+    : "";
+  return `<div class="repair-check ${tone || ""}">${result}${button}</div>`;
+}
+
 /** HTML for "before / after" comparison plus both photo grids. */
 export function galleryHtml(photos, { admin = canModerate() } = {}) {
   const before = photos.filter((p) => p.kind === "report"),
@@ -25,7 +46,7 @@ export function galleryHtml(photos, { admin = canModerate() } = {}) {
   const lastVisible = (list) => [...list].reverse().find((p) => !p.hidden);
   const pair = lastVisible(before) && lastVisible(after);
   const compare = pair
-    ? `<div class="before-after"><figure><img src="${lastVisible(before).url}" alt="До ремонта" /><figcaption>До</figcaption></figure><figure><img src="${lastVisible(after).url}" alt="После ремонта" /><figcaption>После</figcaption></figure></div>`
+    ? `<div class="before-after"><figure><img src="${lastVisible(before).url}" alt="До ремонта" /><figcaption>До</figcaption></figure><figure><img src="${lastVisible(after).url}" alt="После ремонта" /><figcaption>После</figcaption></figure></div>${repairCheck(lastVisible(after), admin)}`
     : "";
   const section = (title, list) =>
     list.length
@@ -64,6 +85,10 @@ export function setPhotoHidden(id, hidden) {
   return withAdmin(() =>
     api(`/photos/${id}`, { method: "PATCH", body: JSON.stringify({ hidden }) }),
   );
+}
+
+export function checkRepair(photoId) {
+  return withAdmin(() => api(`/photos/${photoId}/check`, { method: "POST" }));
 }
 
 export async function uploadAfterPhoto(defectId, form) {

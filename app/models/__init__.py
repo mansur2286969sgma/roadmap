@@ -75,6 +75,9 @@ class Photo(Base):
     height: Mapped[int]
     caption: Mapped[str | None] = mapped_column(Text)
     hidden: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Only for "after" photos: what the vision model says about the repair.
+    verdict: Mapped[str | None] = mapped_column(String(20))
+    verdict_note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

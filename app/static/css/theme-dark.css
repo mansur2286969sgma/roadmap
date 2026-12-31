@@ -676,6 +676,16 @@
 :root[data-theme="dark"] .report-notes li {
   background: #161715;
 }
+:root[data-theme="dark"] .repair-check {
+  border-left: 4px solid var(--check, #3b3e37);
+}
+:root[data-theme="dark"] .repair-check small {
+  color: var(--muted, #a1a79c);
+}
+:root[data-theme="dark"] .appeal textarea {
+  border: 1px solid #353633;
+  background: #141414;
+}
 :root[data-theme="dark"] .after-photo-form input[type="text"] {
   border: 1px solid #353633;
   background: #141414;

@@ -151,6 +151,8 @@ class PhotoOutput(BaseModel):
     height: int
     caption: str | None
     hidden: bool
+    verdict: str | None = None
+    verdict_note: str | None = None
     created_at: datetime
 
 

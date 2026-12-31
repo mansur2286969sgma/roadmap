@@ -220,6 +220,54 @@ def test_status_change_asks_admin_token(page):
     page.wait_for_selector(".history-list li")
 
 
+def test_repair_check_and_appeal(page, tmp_path):
+    """Before photo from a resident, after photo from the admin, AI verdict, appeal text."""
+    road = photo_with_gps(tmp_path / "road.jpg")
+    with open(road, "rb") as source:
+        road_bytes = source.read()
+    admin = {"X-Admin-Token": TOKEN}
+    api = page.request
+    body = {"lat": 54.901, "lon": 69.201, "defect_type": "bump", "severity": 3}
+    created = api.post(f"{BASE}/reports", data={**body, "road_class": "local"}).json()
+    defect = created["defect_id"]
+    upload = {"name": "a.jpg", "mimeType": "image/jpeg", "buffer": road_bytes}
+    api.post(
+        f"{BASE}/reports/{created['id']}/photo",
+        multipart={"file": upload, "token": created["tracking_token"]},
+    )
+    page.goto(f"{BASE}/#defect/{defect}")
+    page.click(".appeal summary")
+    text = page.input_value("#appeal-text")
+    assert "54.90100, 69.20100" in text and "3 из 5" in text and "[улица" in text
+
+    for status in ("confirmed", "in_progress"):
+        api.patch(f"{BASE}/defects/{defect}/status", data={"status": status}, headers=admin)
+    checked = []
+
+    def check(route):
+        checked.append(route.request.url)
+        route.fulfill(status=200, content_type="application/json", body="{}")
+
+    def card(route):
+        answer = route.fetch()
+        detail = answer.json()
+        for photo in detail["photos"]:
+            if photo["kind"] == "after" and checked:
+                photo.update(verdict="fixed", verdict_note="Ровная <b>заплатка</b>")
+        route.fulfill(response=answer, json=detail)
+
+    page.route("**/photos/*/check", check)
+    page.route(f"**/defects/{defect}", card)
+    page.evaluate("t => localStorage.setItem('road-priority.admin-token', t)", TOKEN)
+    page.goto("about:blank")
+    page.goto(f"{BASE}/#defect/{defect}")
+    page.set_input_files("#after-photo-form input[type=file]", road)
+    page.click("#after-photo-form button")
+    page.wait_for_selector(".repair-check.good")
+    assert "Ровная <b>заплатка</b>" in page.text_content(".repair-check")
+    assert len(checked) == 1
+
+
 def test_theme_toggle_is_remembered(page):
     page.click("#theme-toggle")
     assert page.evaluate("document.documentElement.dataset.theme") == "dark"

@@ -723,6 +723,57 @@ a.button {
   display: block;
   font-size: 11px;
 }
+.repair-check {
+  margin: 8px 0 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--check, #9ba68e);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.repair-check.good {
+  --check: #3f8f63;
+}
+.repair-check.warn {
+  --check: #c9962f;
+}
+.repair-check.bad {
+  --check: #c4563a;
+}
+.repair-check p {
+  margin: 2px 0 4px;
+}
+.repair-check small {
+  display: block;
+  color: var(--muted, #7f8b76);
+}
+.appeal {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.appeal summary {
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 14px;
+}
+.appeal .detail-caption {
+  margin: 10px 0;
+}
+.appeal textarea {
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  border: 1px solid #dfe4d9;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+}
 .after-photo-form {
   display: grid;
   gap: 8px;

@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     photo_dir: str = "data/photos"
     detect_limit_per_hour: int = 0
     report_limit_per_hour: int = 0
+    # Shared by all visitors, so that strangers cannot use up the AI keys.
+    ai_limit_per_day: int = 0
 
 
 settings = Settings()
