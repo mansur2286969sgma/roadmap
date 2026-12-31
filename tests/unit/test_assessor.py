@@ -1,14 +1,16 @@
+import io
 import json
 
 import httpx
 import pytest
+from PIL import Image
 
 from app.services import assessor, detector
-from app.services.assessor import Assessment, AssessorError, assess, parse_answer
+from app.services.assessor import Assessment, AssessorError, Grading, assess, parse_answer
 from app.services.detector import DetectorError, combine
 
 ANSWER = {
-    "defect_found": True,
+    "regions": [],
     "defect_type": "pothole",
     "scale_visible": True,
     "scale_reference": "колесо",
@@ -19,9 +21,15 @@ ANSWER = {
 }
 
 
-def reply(answer) -> dict:
-    text = answer if isinstance(answer, str) else json.dumps(answer)
+def reply(*defects) -> dict:
+    text = json.dumps({"defects": defects, "not_defects": []})
+    if defects and isinstance(defects[0], str):
+        text = defects[0]
     return {"candidates": [{"content": {"parts": [{"text": text}]}}]}
+
+
+def grade(*regions, **changes) -> Assessment:
+    return Assessment(**{**ANSWER, "regions": list(regions), **changes})
 
 
 def found(kind="pothole", severity=5) -> dict:
@@ -32,6 +40,7 @@ def found(kind="pothole", severity=5) -> dict:
         "severity_source": "size",
         "reason": None,
         "scale_reference": None,
+        "doubted": False,
         "area_m2": 3.0,
         "confidence": 0.9,
         "bbox": {},
@@ -67,11 +76,13 @@ def test_request_carries_photo_and_key_only_in_header(gemini):
         return httpx.Response(200, json=reply(ANSWER))
 
     gemini(handler)
-    result = assess(b"photo", "image/png")
+    result = assess(b"photo", "image/png", [[1, 2, 3, 4], [5, 6, 7, 8]]).defects[0]
     assert result.severity == 4 and result.area_m2 == 0.5
     assert seen["key"] == "secret-key" and "secret-key" not in seen["url"]
     image = seen["body"]["contents"][0]["parts"][0]["inline_data"]
     assert image == {"mime_type": "image/png", "data": "cGhvdG8="}
+    prompt = seen["body"]["contents"][0]["parts"][1]["text"]
+    assert "1: [1, 2, 3, 4]\n2: [5, 6, 7, 8]" in prompt
     assert seen["body"]["generationConfig"]["responseMimeType"] == "application/json"
 
 
@@ -100,6 +111,7 @@ def google_error(code, **error) -> httpx.Response:
         (httpx.Response(200, content=b"not json"), "разобрать"),
         (httpx.Response(200, json={"candidates": []}), "разобрать"),
         (httpx.Response(200, json=reply("not json")), "разобрать"),
+        (httpx.Response(200, json=reply('{"defects": 5}')), "разобрать"),
         (httpx.Response(200, json=reply({**ANSWER, "severity": 9})), "разобрать"),
         (httpx.Response(200, json=reply({**ANSWER, "defect_type": "tree"})), "разобрать"),
     ],
@@ -134,58 +146,87 @@ def test_size_needs_a_visible_scale_and_manholes_have_none():
 def test_thoughts_are_skipped_and_long_text_is_cut():
     data = reply({**ANSWER, "reason": "я" * 500})
     data["candidates"][0]["content"]["parts"].insert(0, {"text": "hm", "thought": True})
-    assert len(parse_answer(data).reason) == 200
+    assert len(parse_answer(data).defects[0].reason) == 200
 
 
-def test_grade_replaces_the_box_estimate_on_the_matching_defect():
-    result = combine(detection(found("manhole"), found("pothole")), Assessment(**ANSWER))
-    assert result["agreement"] is True and result["annotated_image"] == "img"
-    main, other = result["defects"]
-    assert (main["defect_type"], main["severity"], main["severity_source"]) == (
-        "pothole",
-        4,
-        "vision",
-    )
-    assert main["area_m2"] == 0.5 and main["confidence"] == 0.9
-    assert other["defect_type"] == "manhole" and other["severity_source"] == "size"
+def test_one_broken_entry_does_not_lose_the_others():
+    answer = parse_answer(reply({**ANSWER, "severity": 9}, ANSWER))
+    assert [d.severity for d in answer.defects] == [4]
+    assert parse_answer(reply()) == Grading()
+
+
+@pytest.mark.parametrize("box", [None, [1, 2, 3], [5, 5, 5, 9], [0, 0, 2000, 10], "x", [None] * 4])
+def test_broken_box_does_not_lose_the_grade(box):
+    answer = parse_answer(reply({**ANSWER, "box_2d": box})).defects[0]
+    assert answer.severity == 4 and answer.pixel_box((100, 100)) is None
 
 
 def at(x, y, **changes) -> dict:
     return {**found(), "bbox": {"x": x, "y": y, "width": 100, "height": 60}, **changes}
 
 
-def test_grade_goes_to_the_pit_the_model_looked_at():
-    # 1000 x 500 photo, the model boxed the pit on the right
-    answer = Assessment(**{**ANSWER, "box_2d": [140, 640, 260, 750]})
-    left, right = at(200, 300, severity=5), at(700, 100, severity=2)
-    result = combine(detection(left, right), answer, (1000, 500))["defects"]
-    assert result[0]["bbox"] == right["bbox"] and result[0]["severity"] == 4
-    assert result[1] == left
+SIZE = (1000, 500)
 
 
-def test_pit_missed_by_the_detector_is_added_with_its_own_box():
-    answer = Assessment(**{**ANSWER, "box_2d": [800, 0, 1000, 200]})
-    first, second = combine(detection(at(700, 100)), answer, (1000, 500))["defects"]
-    assert first["bbox"] == pytest.approx({"x": 100, "y": 450, "width": 200, "height": 100})
-    assert first["confidence"] is None and second["severity_source"] == "size"
-    alone = combine(detection(), answer, (1000, 500))["defects"]
-    assert alone[0]["bbox"] == first["bbox"]
+def test_every_region_gets_its_own_grade_and_the_worst_goes_first():
+    near, far = at(200, 400, severity=5), at(700, 100, severity=2, confidence=0.6)
+    grading = Grading(defects=[grade(1, severity=2), grade(2, severity=5, reason="Глубокая")])
+    result = combine(detection(near, far), grading, SIZE)
+    first, second = result["defects"]
+    assert result["agreement"] is True and result["annotated_image"] == "img"
+    assert (first["bbox"], first["severity"], first["reason"]) == (far["bbox"], 5, "Глубокая")
+    assert (second["bbox"], second["severity"]) == (near["bbox"], 2)
+    assert first["confidence"] == 0.6 and first["area_m2"] == 0.5
+    assert {d["severity_source"] for d in result["defects"]} == {"vision"}
 
 
-@pytest.mark.parametrize("box", [None, [1, 2, 3], [5, 5, 5, 9], [0, 0, 2000, 10], "x", [None] * 4])
-def test_broken_box_does_not_lose_the_grade(box):
-    answer = parse_answer(reply({**ANSWER, "box_2d": box}))
-    assert answer.severity == 4 and answer.pixel_box((100, 100)) is None
+def test_two_boxes_of_one_pit_become_one_defect():
+    grading = Grading(defects=[grade(1, 2)])
+    (pit,) = combine(detection(at(100, 100), at(160, 120)), grading, SIZE)["defects"]
+    assert pit["bbox"] == {"x": 130, "y": 110, "width": 160, "height": 80}
 
 
-def test_combine_without_grade_with_disagreement_and_with_detector_miss():
-    one = detection(found())
+def test_doubtful_and_forgotten_regions_stay_below_the_graded_ones():
+    boxes = detection(at(100, 100), at(300, 100), at(500, 100))
+    grading = Grading(defects=[grade(3, severity=1), grade(3), grade(9)], not_defects=[1])
+    graded, forgotten, doubted = combine(boxes, grading, SIZE)["defects"]
+    assert (graded["bbox"]["x"], graded["severity"]) == (500, 1)
+    assert (forgotten["bbox"]["x"], forgotten["severity_source"]) == (300, "size")
+    assert doubted["bbox"]["x"] == 100 and doubted["doubted"] and not forgotten["doubted"]
+
+
+def test_missed_pit_is_added_and_an_unnumbered_repeat_is_recognised():
+    boxes = detection(at(700, 100))
+    new = grade(box_2d=[800, 0, 1000, 200])
+    repeat = grade(box_2d=[140, 640, 260, 750], severity=5)
+    first, second = combine(boxes, Grading(defects=[new, repeat]), SIZE)["defects"]
+    assert first["bbox"] == at(700, 100)["bbox"] and first["severity"] == 5
+    assert second["bbox"] == pytest.approx({"x": 100, "y": 450, "width": 200, "height": 100})
+    assert second["confidence"] is None
+
+
+def test_agreement_without_grades():
+    one = detection(at(100, 100))
     assert combine(one, None) == {**one, "agreement": None}
-    nothing = Assessment(**{**ANSWER, "defect_found": False})
-    assert combine(one, nothing) == {**one, "agreement": False}
-    assert combine(detection(), nothing)["agreement"] is None
-    missed = combine(detection(), Assessment(**ANSWER))["defects"]
-    assert len(missed) == 1 and missed[0]["confidence"] is None
+    denied = combine(one, Grading(not_defects=[1]))
+    assert denied["agreement"] is False and denied["defects"][0]["doubted"]
+    assert combine(detection(), Grading())["agreement"] is None
+
+
+def test_detector_boxes_are_sent_to_the_model_as_numbered_regions(monkeypatch):
+    image = io.BytesIO()
+    Image.new("RGB", SIZE).save(image, "JPEG")
+    sent = []
+
+    def grading(data, mime, regions):
+        sent.append(regions)
+        return Grading()
+
+    monkeypatch.setattr(detector, "assess", grading)
+    monkeypatch.setattr(detector, "detect", lambda _: detection(at(700, 100), at(990, 490)))
+    detector.analyze_road_image(image.getvalue())
+    # the second box sticks out of the photo and is cut at its edge
+    assert sent == [[[140, 650, 260, 750], [920, 940, 1000, 1000]]]
 
 
 def test_one_service_is_enough(monkeypatch):
@@ -193,7 +234,7 @@ def test_one_service_is_enough(monkeypatch):
         raise DetectorError("недоступен")
 
     monkeypatch.setattr(detector, "detect", broken)
-    monkeypatch.setattr(detector, "assess", lambda *_: Assessment(**ANSWER))
+    monkeypatch.setattr(detector, "assess", lambda *_: Grading(defects=[grade()]))
     assert detector.analyze_road_image(b"x")["defects"][0]["severity"] == 4
 
     def ungraded(*_):

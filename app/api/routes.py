@@ -337,8 +337,8 @@ async def detect_and_report(
 ) -> dict:
     """Распознаёт дефекты на фото и сразу регистрирует их как сообщения."""
     analysis = await _analyze(file)
-    # Nobody checks this path by hand, so an unrecognised type is skipped, not guessed.
-    detected = [item for item in analysis["defects"] if item["defect_type"]]
+    # Nobody checks this path by hand, so unrecognised and doubtful finds are skipped.
+    detected = [d for d in analysis["defects"] if d["defect_type"] and not d.get("doubted")]
     created = []
     for item in detected:
         report = create_report(

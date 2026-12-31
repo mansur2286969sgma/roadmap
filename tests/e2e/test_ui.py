@@ -146,6 +146,7 @@ def test_report_with_photo_gps_ai_and_tracking(page, tmp_path):
     assert page.input_value("#severity") == "4"  # suggested by the (mocked) model
     assert "половину полосы <b>x</b>" in page.text_content(".detected-reason")  # escaped
     assert "бордюр" in page.text_content("#ai-status")
+    assert "только по размеру" in page.text_content("#ai-detections [data-box='1']")
     # Number 2 in the list is the pit outlined with number 2, at its place on the photo.
     assert page.locator("#photo-boxes .box-number").all_text_contents() == ["1", "2"]
     photo = page.locator("#photo-preview").bounding_box()

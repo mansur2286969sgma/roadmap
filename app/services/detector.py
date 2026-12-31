@@ -1,4 +1,4 @@
-"""Road defect detection: Roboflow finds defects, a vision model grades the worst one.
+"""Road defect detection: Roboflow finds defects, a vision model grades every one of them.
 
 ``detect`` talks to Roboflow, ``assessor.assess`` to Gemini, ``combine`` merges the two answers.
 Parsing, severity estimation and merging are pure functions, testable without network access.
@@ -7,14 +7,13 @@ Parsing, severity estimation and merging are pure functions, testable without ne
 import base64
 import io
 import os
-from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import httpx
 from PIL import Image, UnidentifiedImageError
 
 from app.schemas import DefectType
-from app.services.assessor import Assessment, AssessorError, assess
+from app.services.assessor import Assessment, AssessorError, Grading, assess
 from app.services.costs import area_from_box
 
 # The key is a secret: it lives only in .env. Without it the site works, photo recognition is off.
@@ -25,6 +24,8 @@ WORKFLOW_ID = os.getenv("ROBOFLOW_WORKFLOW_ID") or "road-hazard-detection-starte
 TIMEOUT_SECONDS = 45.0
 # Two models never draw exactly the same box; below this they mean different defects.
 MIN_OVERLAP = 0.15
+# More boxes than this make the grading slow; the rest keep the estimate from the box size.
+MAX_REGIONS = 12
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
@@ -148,6 +149,7 @@ def parse_response(data: Any, size: tuple[int, int] | None = None) -> dict[str, 
                 "severity_source": "size",
                 "reason": None,
                 "scale_reference": None,
+                "doubted": False,
                 "area_m2": area_from_box(width, height, size[0]) if measured else None,
                 "confidence": float(pred.get("confidence", 0.8)),
                 "bbox": {"x": pred.get("x"), "y": pred.get("y"), "width": width, "height": height},
@@ -202,65 +204,110 @@ def overlap(a: dict[str, Any] | None, b: dict[str, Any] | None) -> float:
     return common / union if union > 0 else 0.0
 
 
-def graded_defect(
-    defects: list[dict[str, Any]], assessment: Assessment, box: dict[str, float] | None
+def has_place(box: dict[str, Any] | None) -> bool:
+    return bool(box) and None not in (box.get("x"), box.get("y"))
+
+
+def region(box: dict[str, Any], size: tuple[int, int]) -> list[int]:
+    """A detector box in the notation of the vision model: ymin, xmin, ymax, xmax in 0-1000."""
+
+    def scaled(value: float, total: int) -> int:
+        return round(min(max(value / total, 0), 1) * 1000)
+
+    half_width, half_height = box["width"] / 2, box["height"] / 2
+    return [
+        scaled(box["y"] - half_height, size[1]),
+        scaled(box["x"] - half_width, size[0]),
+        scaled(box["y"] + half_height, size[1]),
+        scaled(box["x"] + half_width, size[0]),
+    ]
+
+
+def enclosing(boxes: list[dict[str, Any]]) -> dict[str, float]:
+    """One box around several: the detector sometimes outlines parts of the same pit."""
+    left = min(b["x"] - b["width"] / 2 for b in boxes)
+    right = max(b["x"] + b["width"] / 2 for b in boxes)
+    top = min(b["y"] - b["height"] / 2 for b in boxes)
+    bottom = max(b["y"] + b["height"] / 2 for b in boxes)
+    return {
+        "x": (left + right) / 2,
+        "y": (top + bottom) / 2,
+        "width": right - left,
+        "height": bottom - top,
+    }
+
+
+def with_grade(
+    found: list[dict[str, Any]], grade: Assessment, box: dict[str, float] | None
 ) -> dict[str, Any]:
-    """The detected defect the vision model was looking at, or a new one if it is not there."""
-    missed = {"raw_class": "vision", "confidence": None, "bbox": box}
-    if not defects:
-        return missed
-    if box and any(overlap(d["bbox"], d["bbox"]) for d in defects):
-        nearest = max(defects, key=lambda d: overlap(d["bbox"], box))
-        return nearest if overlap(nearest["bbox"], box) >= MIN_OVERLAP else missed
-    # No place given. Same type first: a manhole must not get the grade of a pit.
-    return next((d for d in defects if d["defect_type"] == assessment.defect_type), defects[0])
+    """One defect of the final list. ``found`` is what the detector had for it, maybe nothing."""
+    places = [d["bbox"] for d in found if has_place(d["bbox"])]
+    return {
+        "defect_type": grade.defect_type,
+        "raw_class": found[0]["raw_class"] if found else "vision",
+        "severity": grade.severity,
+        "severity_source": "vision",
+        "reason": grade.reason or None,
+        "scale_reference": grade.scale_reference if grade.scale_visible else None,
+        "doubted": False,
+        "area_m2": grade.area_m2,
+        "confidence": max((d["confidence"] for d in found), default=None),
+        "bbox": enclosing(places) if places else box,
+    }
 
 
 def combine(
-    detection: dict[str, Any], assessment: Assessment | None, size: tuple[int, int] | None = None
+    detection: dict[str, Any], grading: Grading | None, size: tuple[int, int] | None = None
 ) -> dict[str, Any]:
-    """Put the vision model's grade on the defect it looked at and move it to the top.
+    """Put the vision model's grades on the detected defects and sort by severity.
 
+    Region numbers in ``grading`` are positions in ``detection["defects"]``, starting from 1.
     ``agreement`` tells the interface how far to trust the result: ``None`` - only the box size was
     used, ``True`` - the vision model graded it, ``False`` - it saw no defect where the detector did.
     """
-    defects = detection["defects"]
-    if assessment is None:
+    if grading is None:
         return {**detection, "agreement": None}
-    if not assessment.defect_found:
-        return {**detection, "agreement": False if defects else None}
-    graded = {
-        "defect_type": assessment.defect_type,
-        "severity": assessment.severity,
-        "severity_source": "vision",
-        "reason": assessment.reason or None,
-        "scale_reference": assessment.scale_reference if assessment.scale_visible else None,
-        "area_m2": assessment.area_m2,
-    }
-    main = graded_defect(defects, assessment, assessment.pixel_box(size))
-    rest = [d for d in defects if d is not main]
-    return {**detection, "defects": [{**main, **graded}, *rest], "agreement": True}
+    waiting = dict(enumerate(detection["defects"], 1))
+    result = []
+    for grade in grading.defects:
+        box = grade.pixel_box(size)
+        numbers = [n for n in dict.fromkeys(grade.regions) if n in waiting]
+        if not numbers and waiting and not grade.regions:
+            # "New" defects sometimes repeat a region the model has not mentioned.
+            nearest = max(waiting, key=lambda n: overlap(waiting[n]["bbox"], box))
+            if overlap(waiting[nearest]["bbox"], box) >= MIN_OVERLAP:
+                numbers = [nearest]
+        if not numbers and grade.regions:
+            continue  # the same region graded twice
+        result.append(with_grade([waiting.pop(n) for n in numbers], grade, box))
+    agreement = True if result else (False if detection["defects"] else None)
+    result += [{**d, "doubted": n in grading.not_defects} for n, d in waiting.items()]
+    # A rough estimate never outranks a real grade: the form is filled from the first defect.
+    result.sort(key=lambda d: (d["doubted"], d["severity_source"] != "vision", -d["severity"]))
+    return {**detection, "defects": result, "agreement": agreement}
 
 
 def analyze_road_image(image_bytes: bytes, mime_type: str = "image/jpeg") -> dict[str, Any]:
-    """Detect and grade defects. One service may fail as long as the other one answers.
+    """Detect defects, then grade each one. One service may fail as long as the other answers.
 
-    ``vision_error`` says why there is no grade from the vision model.
+    ``vision_error`` says why there are no grades from the vision model.
     """
-    failure = vision_error = None
-    detection: dict[str, Any] = {"defects": [], "annotated_image": None}
-    assessment = None
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        grading = pool.submit(assess, image_bytes, mime_type)
-        try:
-            detection = detect(image_bytes)
-        except DetectorError as error:
-            failure = error
-        try:
-            assessment = grading.result()
-        except AssessorError as error:
-            vision_error = str(error)
-    if failure and assessment is None:
-        raise failure
-    result = combine(detection, assessment, image_size(image_bytes))
-    return {**result, "vision_error": vision_error}
+    failure = vision_error = grading = None
+    size = image_size(image_bytes)
+    try:
+        detection = detect(image_bytes)
+    except DetectorError as error:
+        failure, detection = error, {"defects": [], "annotated_image": None}
+    regions = []
+    for defect in detection["defects"][:MAX_REGIONS]:
+        # Numbers must stay in step with the list, so stop at the first box without a place.
+        if not size or not has_place(defect["bbox"]):
+            break
+        regions.append(region(defect["bbox"], size))
+    try:
+        grading = assess(image_bytes, mime_type, regions)
+    except AssessorError as error:
+        vision_error = str(error)
+        if failure:
+            raise failure from error
+    return {**combine(detection, grading, size), "vision_error": vision_error}

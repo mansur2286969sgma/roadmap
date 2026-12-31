@@ -190,7 +190,7 @@ async function analyze(blob, version) {
     status = $("#ai-status");
   panel.hidden = false;
   status.className = "loading-inline";
-  status.textContent = "ИИ ищет дефект и оценивает его, это до минуты…";
+  status.textContent = "ИИ ищет дефекты и оценивает каждый, это до минуты…";
   $("#ai-detections").innerHTML = "";
   try {
     const form = new FormData();
@@ -257,13 +257,17 @@ function highlightBox(index) {
 });
 
 /** One recognised defect: type, how sure the detector is, grade and why it is so. */
-function detectionItem(d, i) {
+function detectionItem(d, i, graded) {
   const name = types[d.defect_type] || "Тип не распознан";
   const sure =
-    d.confidence == null
+    d.confidence == null || d.confidence > 0.99 // the detector often says 100% about everything
       ? ""
       : `<small>Уверенность в находке ${Math.round(d.confidence * 100)}%</small><div class="confidence-bar"><span style="width:${Math.round(d.confidence * 100)}%"></span></div>`;
-  const why = d.reason ? `<p class="detected-reason">${escapeHtml(d.reason)}</p>` : "";
+  const reason =
+    d.reason ||
+    (d.doubted && "Второй ИИ не увидел здесь дефекта") ||
+    (graded && "Оценка примерная, только по размеру на фото");
+  const why = reason ? `<p class="detected-reason">${escapeHtml(reason)}</p>` : "";
   return `<div class="detected-item" data-box="${i}" style="${boxColor(i)}"><span class="box-number">${i + 1}</span><div><strong>${name}</strong>${why}${sure}</div><span class="score-badge ${level(d.severity / 5)}">${d.severity}/5</span></div>`;
 }
 
@@ -288,7 +292,9 @@ function renderDetections(found, result) {
   }
   const best = found[0];
   status.innerHTML = `<strong>ИИ нашёл: ${found.length}</strong> · форма заполнена по №1. ${escapeHtml(severityNote(best, result))}`;
-  $("#ai-detections").innerHTML = found.map(detectionItem).join("");
+  $("#ai-detections").innerHTML = found
+    .map((d, i) => detectionItem(d, i, result.agreement))
+    .join("");
   if (!userTouched.type && types[best.defect_type]) {
     $("#report-type").value = best.defect_type;
     $("#ai-type-hint").hidden = false;

@@ -145,14 +145,15 @@ def main() -> None:
                 continue
             finally:
                 time.sleep(args.pause)
+            worst = max(answer.defects, key=lambda d: d.severity, default=None)
             saved = {
                 "file": name,
                 "model": settings.gemini_model,
                 "label": row["label"],
                 # 0 = the model saw no defect at all
-                "ai": answer.severity if answer.defect_found else 0,
+                "ai": worst.severity if worst else 0,
                 "by_size": row["by_size"] or "",
-                "reason": answer.reason,
+                "reason": worst.reason if worst else "",
             }
             new = not results.exists()
             with results.open("a", encoding="utf-8", newline="") as target:

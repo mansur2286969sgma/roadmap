@@ -4,7 +4,7 @@ import sys
 
 from PIL import Image
 
-from app.services.assessor import Assessment
+from app.services.assessor import Assessment, Grading
 from scripts import evaluate_severity as ev
 
 
@@ -48,9 +48,10 @@ def test_run_reports_agreement_and_does_not_ask_twice(tmp_path, monkeypatch, cap
 
     def fake(data, mime):
         calls.append(mime)
-        return Assessment(
-            defect_found=True, defect_type="pothole", severity=4, scale_visible=False, reason="ok"
+        small, big = (
+            Assessment(defect_type="pothole", severity=s, scale_visible=False) for s in (2, 4)
         )
+        return Grading(defects=[small, big])  # a photo is as bad as its worst defect
 
     monkeypatch.setattr(ev, "assess", fake)
     monkeypatch.setattr(ev.settings, "gemini_api_key", "k")
