@@ -223,7 +223,9 @@ export function setMapLayer(layer) {
 }
 
 /** Open the city map centred on one defect, with its popup open and filters cleared. */
-export function focusDefect(id) {
+export async function focusDefect(id) {
+  // Right after a report is sent the new defect is still loading, and redrawing closes popups.
+  await state.refreshing?.catch(() => {});
   const defect = state.defects.find((d) => d.id === id);
   if (!defect) return notice("Дефект не найден на карте. Обновите страницу.");
   state.mapKind = "";

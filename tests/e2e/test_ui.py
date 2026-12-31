@@ -139,6 +139,17 @@ def test_report_with_photo_gps_ai_and_tracking(page, tmp_path):
     assert "половину полосы <b>x</b>" in page.text_content(".detected-reason")  # escaped
     assert "бордюр" in page.text_content("#ai-status")
     page.fill("textarea[name=description]", "E2E: яма у остановки")
+    # A slow server: "show on the map" must work before the map data is refreshed.
+    page.evaluate(
+        """() => {
+            const real = window.fetch;
+            window.fetch = async (url, options) => {
+                if (String(url).includes("/road-condition"))
+                    await new Promise((done) => setTimeout(done, 1500));
+                return real(url, options);
+            };
+        }"""
+    )
     page.click("#report-form button[type=submit]")
     page.wait_for_selector("#report-result:has-text('Фото прикреплено')")
     link = page.input_value(".track-link input")

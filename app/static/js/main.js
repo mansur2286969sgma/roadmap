@@ -47,7 +47,13 @@ export function showView(route) {
   if (name === "analytics") loadAnalytics();
 }
 
-export async function refresh() {
+/** Reload the data; `state.refreshing` lets others wait until the map is up to date. */
+export function refresh() {
+  state.refreshing = loadAndDraw();
+  return state.refreshing;
+}
+
+async function loadAndDraw() {
   const [stats, items, condition] = await Promise.all([
     api("/stats"),
     api("/defects"),
