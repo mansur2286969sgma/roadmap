@@ -76,6 +76,9 @@
 :root[data-theme="dark"] .stat-card .stat-symbol {
   color: #9aab91;
 }
+:root[data-theme="dark"] .orange-text {
+  color: #e18e51 !important;
+}
 :root[data-theme="dark"] .card {
   background: #141414;
 }
@@ -88,7 +91,7 @@
   background: #171816;
 }
 :root[data-theme="dark"] .segmented button {
-  color: #a1a79d;
+  color: #a0a79d;
 }
 :root[data-theme="dark"] .segmented button.selected {
   background: #141414;
@@ -136,11 +139,11 @@
 }
 :root[data-theme="dark"] .score-badge {
   background: #181917;
-  color: #89b188;
+  color: #8ab188;
 }
 :root[data-theme="dark"] .score-badge.high {
   background: #1b1917;
-  color: #e28b6b;
+  color: #e28a6b;
 }
 :root[data-theme="dark"] .score-badge.medium {
   background: #1a1814;
@@ -167,7 +170,7 @@
   background: #1b1c1a;
 }
 :root[data-theme="dark"] .form-map-note {
-  color: #a0a79c;
+  color: #a1a79c;
 }
 :root[data-theme="dark"] label {
   color: #9aab91;
@@ -181,7 +184,7 @@
   color: #88b27d;
 }
 :root[data-theme="dark"] .range-labels {
-  color: #a1a69e;
+  color: #a2a69e;
 }
 :root[data-theme="dark"] .privacy-note {
   color: #a1a79d;
@@ -200,11 +203,11 @@
 }
 :root[data-theme="dark"] .count-pill {
   background: #181917;
-  color: #95af7c;
+  color: #95ae7c;
 }
 :root[data-theme="dark"] th {
   background: #161615;
-  color: #9caa8f;
+  color: #9baa90;
 }
 :root[data-theme="dark"] td {
   border-bottom: 1px solid #333431;
@@ -222,11 +225,11 @@
 }
 :root[data-theme="dark"] .status-badge.in_progress {
   background: #1b1915;
-  color: #c49f52;
+  color: #c59e52;
 }
 :root[data-theme="dark"] .status-badge.fixed {
   background: #191b18;
-  color: #84b477;
+  color: #83b476;
 }
 :root[data-theme="dark"] .severity-dots {
   color: #99ad80;
@@ -234,7 +237,7 @@
 :root[data-theme="dark"] .row-detail {
   border: 1px solid #343532;
   background: #141414;
-  color: #97ad85;
+  color: #96ad86;
 }
 :root[data-theme="dark"] .table-footer {
   color: #a1a79d;
@@ -247,7 +250,7 @@
   background: #181916;
 }
 :root[data-theme="dark"] .budget-input-card .eyebrow {
-  color: #9bab88;
+  color: #9bab87;
 }
 :root[data-theme="dark"] .budget-field input {
   border-bottom: 1px solid #373a32 !important;
@@ -257,7 +260,7 @@
 }
 :root[data-theme="dark"] .budget-presets button {
   border: 1px solid #353832;
-  color: #9daa8b;
+  color: #9cab8b;
 }
 :root[data-theme="dark"] .budget-presets button.selected {
   background: #141414;
@@ -273,7 +276,7 @@
   color: #98ae77;
 }
 :root[data-theme="dark"] .planner-placeholder p {
-  color: #a1a79b;
+  color: #a1a79a;
 }
 :root[data-theme="dark"] .placeholder-steps {
   color: #9aac83;
@@ -285,23 +288,23 @@
   color: #a0a79b;
 }
 :root[data-theme="dark"] .weight-control label {
-  color: #99ac89;
+  color: #99ac8a;
 }
 :root[data-theme="dark"] .weight-control output {
   color: #92af7d;
 }
 :root[data-theme="dark"] .weight-control small {
-  color: #a2a79d;
+  color: #a2a79c;
 }
 :root[data-theme="dark"] .weights-total {
-  color: #a0a79b;
+  color: #a1a79b;
 }
 :root[data-theme="dark"] .weights-total strong {
   color: #90b080;
 }
 :root[data-theme="dark"] .model-note > span {
   border: 1px solid #383b34;
-  color: #9bac84;
+  color: #9aac85;
 }
 :root[data-theme="dark"] .model-note p {
   color: #a2a79c;
@@ -310,10 +313,10 @@
   color: #8cb276;
 }
 :root[data-theme="dark"] .sensitivity-card > p {
-  color: #9daa90;
+  color: #9daa8f;
 }
 :root[data-theme="dark"] .sensitivity-symbol {
-  color: #9cab85;
+  color: #9bac85;
 }
 :root[data-theme="dark"] .scenario {
   background: #171715;
@@ -325,13 +328,13 @@
 }
 :root[data-theme="dark"] .plan-metric {
   background: #141414;
-  color: #9caa90;
+  color: #9baa90;
 }
 :root[data-theme="dark"] .plan-metric strong {
   color: #84b287;
 }
 :root[data-theme="dark"] .plan-summary span {
-  color: #9bab8f;
+  color: #9baa90;
 }
 :root[data-theme="dark"] .budget-progress {
   background: #191a17;
@@ -343,10 +346,10 @@
   border-bottom: 1px solid #333430;
 }
 :root[data-theme="dark"] .plan-item-main small {
-  color: #9daa8d;
+  color: #9daa8c;
 }
 :root[data-theme="dark"] .rejected-details {
-  color: #9aac8a;
+  color: #9aab8a;
 }
 :root[data-theme="dark"] .rejected-details summary {
   background: #151615;
@@ -367,7 +370,7 @@
   color: #a1a79d;
 }
 :root[data-theme="dark"] .popup-factor {
-  color: #a0a79b;
+  color: #a1a79b;
 }
 :root[data-theme="dark"] .popup-button {
   background: #191a17;
@@ -388,10 +391,10 @@
   color: #9aac88;
 }
 :root[data-theme="dark"] .detail-location {
-  color: #9caa8f;
+  color: #a0a79c;
 }
 :root[data-theme="dark"] .detail-info {
-  color: #9cab89;
+  color: #9cab8a;
 }
 :root[data-theme="dark"] .factor-label {
   color: #9aac88;
@@ -406,7 +409,7 @@
   color: #a1a79b;
 }
 :root[data-theme="dark"] .history-list {
-  color: #9caa90;
+  color: #a0a79b;
 }
 :root[data-theme="dark"] .history-list li {
   border-top: 1px solid #323331;
@@ -415,7 +418,7 @@
   color: #99ac89;
 }
 :root[data-theme="dark"] .error-text {
-  color: #e28a6f !important;
+  color: #e28a70 !important;
 }
 
 /* ---- planner.css ---- */
@@ -423,14 +426,14 @@
   color: #a1a79b;
 }
 :root[data-theme="dark"] .planner-workflow b {
-  color: #93af7d;
+  color: #93af7c;
 }
 :root[data-theme="dark"] .experiment-icon {
   border: 1px solid #343632;
   color: #96ae7d;
 }
 :root[data-theme="dark"] .experiment-intro {
-  color: #9aab8e;
+  color: #9bab8e;
 }
 :root[data-theme="dark"] .comparison-plan {
   background: #161715;
@@ -441,7 +444,7 @@
   border-color: #353a30;
 }
 :root[data-theme="dark"] .comparison-plan-values {
-  color: #9bab8d;
+  color: #9bab8e;
 }
 :root[data-theme="dark"] .comparison-plan-values strong {
   color: #8ab279;
@@ -454,7 +457,7 @@
 }
 :root[data-theme="dark"] .comparison-deltas {
   border-bottom: 1px solid #343631;
-  color: #9bab8e;
+  color: #9baa8f;
 }
 :root[data-theme="dark"] .comparison-deltas strong {
   color: #90b07d;
@@ -463,18 +466,18 @@
   color: #95ae84;
 }
 :root[data-theme="dark"] .difference-section h4 {
-  color: #90b07b;
+  color: #91b07b;
 }
 :root[data-theme="dark"] .difference-section h4 span {
   background: #191a17;
 }
 :root[data-theme="dark"] .difference-section.removed h4 {
-  color: #c69c6d;
+  color: #c59c6d;
 }
 :root[data-theme="dark"] .difference-chip {
   background: #171816;
   border: 1px solid #343730;
-  color: #91b077;
+  color: #90b177;
 }
 :root[data-theme="dark"] .difference-chip:hover {
   background: #1a1c17;
@@ -482,7 +485,7 @@
 :root[data-theme="dark"] .removed .difference-chip {
   background: #181715;
   border-color: #383530;
-  color: #bf9e76;
+  color: #bf9e77;
 }
 :root[data-theme="dark"] .difference-empty {
   color: #a1a79b;
@@ -493,7 +496,7 @@
 :root[data-theme="dark"] .scenario-presets button {
   border: 1px solid #353632;
   background: #151514;
-  color: #9aac87;
+  color: #9aac88;
 }
 :root[data-theme="dark"] .scenario-presets button.selected {
   background: #191b16;
@@ -501,7 +504,7 @@
   color: #8eb176;
 }
 :root[data-theme="dark"] .scenario-save > p {
-  color: #99ac84;
+  color: #9aac84;
 }
 :root[data-theme="dark"] .saved-scenario {
   border: 1px solid #343632;
@@ -547,7 +550,7 @@
   color: #99ac85;
 }
 :root[data-theme="dark"] .map-plan-actions label {
-  color: #97ae7f;
+  color: #97ae80;
 }
 
 /* ---- features.css ---- */
@@ -706,7 +709,7 @@
 }
 :root[data-theme="dark"] .step-dot {
   background: #191a18;
-  color: #a0a79c;
+  color: #a1a79c;
 }
 :root[data-theme="dark"] .status-steps .done .step-dot,
 :root[data-theme="dark"] .status-steps .current .step-dot {
@@ -750,6 +753,22 @@
 :root[data-theme="dark"] .grade-E {
   background: #9e3b2c;
 }
+:root[data-theme="dark"] .lang-toggle:hover {
+  border-color: #2c7055;
+}
+:root[data-theme="dark"] .detected-item .picked {
+  color: #8ab188;
+}
+:root[data-theme="dark"] .text-link.danger {
+  color: #ed826a;
+}
+@media (max-width: 700px) {
+  :root[data-theme="dark"] .topbar .lang-toggle,
+  :root[data-theme="dark"] .topbar .theme-toggle {
+    border-color: #383f3b;
+    color: #dfeae2;
+  }
+}
 
 /* Подложка карты и элементы Leaflet */
 :root[data-theme="dark"] .leaflet-tile-pane {
@@ -778,7 +797,7 @@
   color: #fff;
 }
 :root[data-theme="dark"] .button.primary:hover {
-  background: #388a68;
+  background: #317c5d;
 }
 :root[data-theme="dark"] input[type="range"] {
   appearance: none;

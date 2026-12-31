@@ -1,4 +1,5 @@
 /** Defect card dialog with factor breakdown and status changes. */
+import { locale, tr } from "../core/i18n.js";
 import { adminToken, api, askAdminToken } from "../core/api.js";
 import { $, escapeHtml } from "../core/dom.js";
 import {
@@ -21,6 +22,7 @@ import { refresh } from "../main.js";
 import { appealHtml } from "./appeal.js";
 import {
   afterPhotoForm,
+  canModerate,
   checkRepair,
   galleryHtml,
   reportsHtml,
@@ -30,6 +32,21 @@ import {
 import { invalidatePlan } from "./planner.js";
 
 let openId = null;
+
+/** Administrator only: remove spam or a test report for good. */
+async function deleteDefect(id) {
+  const question = `Удалить дефект #${id} вместе с сообщениями и фото? Восстановить нельзя.`;
+  if (!confirm(tr(question))) return;
+  try {
+    await api(`/defects/${id}`, { method: "DELETE" });
+    $("#defect-dialog").close();
+    invalidatePlan();
+    await refresh();
+    notice(`Дефект #${id} удалён.`, true);
+  } catch (error) {
+    notice(error.message);
+  }
+}
 
 /** Compare both photos and show the result, unless the card was closed meanwhile. */
 async function runRepairCheck(id, photoId) {
@@ -81,7 +98,8 @@ export async function openDefect(id) {
       )
       .join(
         "",
-      )}<p class="detail-caption">${snapshot ? `Сценарий: ${escapeHtml(state.scenarioName)}. ` : "Общие веса. "}Вклад = фактор × вес × опасность типа. Сумма вкладов: ${score(d.priority)} из 1.<br>Первое сообщение: ${new Date(d.first_reported_at).toLocaleDateString("ru-RU")}. ${areaText(d)}. Ремонт ${moneyRange(d)}: ориентир по условным расценкам, а не смета.</p>${nextStatus[d.status] && state.adminRequired && !adminToken() ? '<p class="detail-caption admin-note">🔒 Демо-версия: смена статуса доступна администратору.</p>' : ""}${nextStatus[d.status] ? `<form class="detail-status-form" id="status-form"><label>Следующий статус<select name="status"><option value="${nextStatus[d.status]}">${statuses[nextStatus[d.status]]}</option></select></label><button type="submit" class="button primary">Обновить</button></form>` : '<p class="detail-caption">Дефект устранён. Новое сообщение создаст новый дефект.</p>'}<ul class="history-list">${d.status_history.map((h) => `<li>${new Date(h.changed_at).toLocaleString("ru-RU")} · ${statuses[h.old_status]} → ${statuses[h.new_status]}</li>`).join("")}</ul>${appealHtml(d)}${afterPhotoForm(d)}`;
+      )}<p class="detail-caption">${snapshot ? `Сценарий: ${escapeHtml(state.scenarioName)}. ` : "Общие веса. "}Вклад = фактор × вес × опасность типа. Сумма вкладов: ${score(d.priority)} из 1.<br>Первое сообщение: ${new Date(d.first_reported_at).toLocaleDateString(locale)}. ${areaText(d)}. Ремонт ${moneyRange(d)}: ориентир по условным расценкам, а не смета.</p>${nextStatus[d.status] && state.adminRequired && !adminToken() ? '<p class="detail-caption admin-note">🔒 Демо-версия: смена статуса доступна администратору.</p>' : ""}${nextStatus[d.status] ? `<form class="detail-status-form" id="status-form"><label>Следующий статус<select name="status"><option value="${nextStatus[d.status]}">${statuses[nextStatus[d.status]]}</option></select></label><button type="submit" class="button primary">Обновить</button></form>` : '<p class="detail-caption">Дефект устранён. Новое сообщение создаст новый дефект.</p>'}<ul class="history-list">${d.status_history.map((h) => `<li>${new Date(h.changed_at).toLocaleString(locale)} · ${statuses[h.old_status]} → ${statuses[h.new_status]}</li>`).join("")}</ul>${appealHtml(d)}${afterPhotoForm(d)}${canModerate() ? '<button type="button" class="text-link danger" id="delete-defect">Удалить дефект</button>' : ""}`;
+    $("#delete-defect")?.addEventListener("click", () => deleteDefect(id));
     body
       .querySelector("[data-check-repair]")
       ?.addEventListener("click", (event) =>

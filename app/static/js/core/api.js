@@ -1,4 +1,5 @@
 /** HTTP client for the FastAPI backend, including the admin token. */
+import { tr } from "./i18n.js";
 import { notice } from "./ui.js";
 
 export const ADMIN_TOKEN_KEY = "road-priority.admin-token";
@@ -23,7 +24,7 @@ export async function api(path, options = {}) {
       },
     });
   } catch {
-    throw new Error("Нет связи с сервером. Проверьте, запущен ли Docker, и обновите страницу.");
+    throw new Error("Нет связи с сервером. Проверьте интернет и обновите страницу.");
   }
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -42,7 +43,7 @@ export async function api(path, options = {}) {
 }
 
 export function askAdminToken() {
-  const token = prompt("Статусы в демо-версии меняет администратор. Введите токен:");
+  const token = prompt(tr("Статусы в демо-версии меняет администратор. Введите токен:"));
   if (!token) return false;
   try {
     localStorage.setItem(ADMIN_TOKEN_KEY, token.trim());
@@ -63,7 +64,7 @@ export async function apiForm(path, formData) {
       headers: adminToken() ? { "X-Admin-Token": adminToken() } : {},
     });
   } catch {
-    throw new Error("Нет связи с сервером. Проверьте, запущен ли Docker, и обновите страницу.");
+    throw new Error("Нет связи с сервером. Проверьте интернет и обновите страницу.");
   }
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {

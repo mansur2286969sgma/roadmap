@@ -39,7 +39,7 @@ export function drawTable() {
     ? visible
         .map(
           (d) =>
-            `<tr><td><strong>${types[d.defect_type]} <span class="muted">#${d.id}</span></strong><small>${locationText(d)} · ${roads[d.road_class]}</small></td><td>${badge(d)}</td><td><span class="severity-dots" aria-label="${d.max_severity} из 5">${"●".repeat(d.max_severity)}<span class="severity-rest">${"●".repeat(5 - d.max_severity)}</span></span></td><td>${d.confirmations_count}</td><td>${money(d.estimated_cost)}</td><td><span class="status-badge ${d.status}">${statuses[d.status]}</span></td><td><button class="row-detail" data-defect="${d.id}" aria-label="Открыть дефект ${d.id}">↗</button></td></tr>`,
+            `<tr><td><strong>${types[d.defect_type]} <span class="muted">#${d.id}</span></strong><small>${locationText(d)} · ${roads[d.road_class]}</small></td><td>${badge(d)}</td><td><span class="severity-dots" role="img" aria-label="${d.max_severity} из 5">${"●".repeat(d.max_severity)}<span class="severity-rest">${"●".repeat(5 - d.max_severity)}</span></span></td><td data-label="Сообщений:">${d.confirmations_count}</td><td>${money(d.estimated_cost)}</td><td><span class="status-badge ${d.status}">${statuses[d.status]}</span></td><td><button class="row-detail" data-defect="${d.id}" aria-label="Открыть дефект ${d.id}">↗</button></td></tr>`,
         )
         .join("")
     : '<tr><td colspan="7" class="empty">По выбранным фильтрам дефектов нет.</td></tr>';

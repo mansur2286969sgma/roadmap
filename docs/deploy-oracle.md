@@ -89,6 +89,7 @@ docker compose -f compose.prod.yaml up -d --build
 ```bash
 cd ~/roadmap
 git pull && docker compose -f compose.prod.yaml up -d --build      # обновить
+docker compose -f compose.prod.yaml restart caddy                   # если менялся deploy/Caddyfile
 docker compose -f compose.prod.yaml logs -f app                     # логи
 docker compose -f compose.prod.yaml exec db \
   pg_dump -U road road_priority > backup-$(date +%F).sql            # резервная копия

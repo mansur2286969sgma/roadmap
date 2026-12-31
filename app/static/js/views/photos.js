@@ -1,4 +1,5 @@
 /** Photo gallery used by the defect card and the tracking page, with admin actions. */
+import { locale } from "../core/i18n.js";
 import { adminToken, api, apiForm, askAdminToken } from "../core/api.js";
 import { escapeHtml } from "../core/dom.js";
 import { downscale } from "../core/image.js";
@@ -6,7 +7,7 @@ import { state } from "../core/state.js";
 
 export const canModerate = () => !state.adminRequired || Boolean(adminToken());
 
-const date = (iso) => new Date(iso).toLocaleDateString("ru-RU");
+const date = (iso) => new Date(iso).toLocaleDateString(locale);
 
 function tile(photo, admin) {
   const image = photo.hidden

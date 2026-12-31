@@ -1,4 +1,5 @@
 /** Entry point: routing between views, data refresh and global click handling. */
+import { tr } from "./core/i18n.js";
 import { api } from "./core/api.js";
 import { $, $$ } from "./core/dom.js";
 import { badge, number, types } from "./core/format.js";
@@ -40,7 +41,7 @@ export function showView(route) {
     el.setAttribute("aria-current", el.dataset.view === name ? "page" : "false");
   });
   $("#crumb").textContent = VIEW_TITLES[name];
-  document.title = `${VIEW_TITLES[name]} — Road Priority`;
+  document.title = `${tr(VIEW_TITLES[name])} — Road Priority`;
   if (location.hash !== hash) history.replaceState(null, "", hash);
   if (changed) window.scrollTo({ top: 0, behavior: "instant" });
   if (name === "map" && state.map) requestAnimationFrame(() => state.map.invalidateSize());

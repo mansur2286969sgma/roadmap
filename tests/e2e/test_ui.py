@@ -49,7 +49,7 @@ def page():
     with sync_api.sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.getenv("E2E_CHROMIUM") or None)
         context = browser.new_context(
-            viewport={"width": 1440, "height": 900}, accept_downloads=True
+            viewport={"width": 1440, "height": 900}, accept_downloads=True, locale="ru-RU"
         )
         context.route("https://tile.openstreetmap.org/**", lambda route: route.abort())
         context.route(
@@ -101,7 +101,7 @@ def test_popup_stays_whole_after_zooming_out(page):
         page.click(".leaflet-control-zoom-out")
         page.wait_for_timeout(450)
     popup = page.locator(".leaflet-popup-content-wrapper").bounding_box()
-    city = page.locator("#map").bounding_box()
+    city = page.locator("#city-map").bounding_box()
     assert popup["y"] >= city["y"] and popup["x"] >= city["x"]
     assert page.text_content("#map-count").endswith("на карте")
 
@@ -373,5 +373,115 @@ def test_cost_preview_and_road_condition(page):
     go(page, "analytics")
     page.wait_for_selector(".zone-row")
     page.locator(".zone-row").first.click()
-    page.wait_for_selector("#map .leaflet-popup .grade-badge")
+    page.wait_for_selector("#city-map .leaflet-popup .grade-badge")
     assert "Участков" in page.inner_text("#map-count")
+
+
+def attach_photo(page, tmp_path):
+    from PIL import Image
+
+    photo = tmp_path / "road.jpg"
+    Image.new("RGB", (1200, 900), (90, 90, 90)).save(photo)
+    go(page, "report")
+    page.set_input_files("#photo-input", str(photo))
+    page.wait_for_selector(".detected-item")
+
+
+def test_another_recognised_defect_can_fill_the_form(page, tmp_path):
+    attach_photo(page, tmp_path)
+    assert page.input_value("#severity") == "4"
+    assert page.input_value("#report-area") == "1.8"
+    page.click('[data-pick="1"]')
+    assert "№2" in page.text_content("#ai-status")
+    assert page.input_value("#severity") == "3"
+    assert page.input_value("#report-area") == ""
+    page.click('[data-pick="0"]')
+    assert page.input_value("#severity") == "4"
+
+
+def test_administrator_deletes_spam(page):
+    spam = {"lat": 54.95, "lon": 69.3, "defect_type": "bump", "severity": 1, "road_class": "local"}
+    created = page.request.post(f"{BASE}/reports", data=spam).json()
+    page.evaluate(f"localStorage.setItem('road-priority.admin-token', '{TOKEN}')")
+    page.goto("about:blank")
+    page.goto(f"{BASE}/#defect/{created['defect_id']}")
+    page.click("#delete-defect")
+    page.wait_for_selector("#notice.success")
+    assert page.request.get(f"{BASE}/defects/{created['defect_id']}").status == 404
+
+
+def test_phone_layout(page):
+    page.set_viewport_size({"width": 360, "height": 740})
+    for view in ("map", "report", "priorities", "planner", "analytics"):
+        page.click(f'.nav-item[data-view="{view}"]')
+        page.wait_for_selector(f"#view-{view}.active")
+        page.wait_for_timeout(300)
+        wide = page.evaluate("document.documentElement.scrollWidth - innerWidth")
+        assert wide <= 0, f"{view} is {wide}px wider than the screen"
+
+
+def test_home_opens_at_the_top(page):
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto("about:blank")
+    page.goto(f"{BASE}/#map")
+    page.wait_for_selector(".urgent-item")
+    page.wait_for_timeout(300)
+    assert page.evaluate("scrollY") == 0
+
+
+RUSSIAN_LEFT = """() => {
+  const left = new Set(), russian = /[а-яё]/i;
+  // What residents wrote and the appeal to the city stay in their language.
+  const skip = "[data-original], script, textarea, .report-notes, .detected-item, #ai-status";
+  const walker = document.createTreeWalker(document.body, 5);
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    const element = node.nodeType === 3 ? node.parentElement : node;
+    if (element.closest(skip)) continue;
+    if (node.nodeType === 3 && russian.test(node.data)) left.add(node.data.trim());
+    if (node.nodeType === 1)
+      for (const name of ["placeholder", "aria-label", "title", "alt"])
+        if (russian.test(node.getAttribute(name) || "")) left.add(node.getAttribute(name));
+  }
+  if (russian.test(document.title)) left.add(document.title);
+  return [...left].filter((text) => !text.includes("SYNTHETIC") && !text.includes("Абая"));
+}"""
+
+
+def test_english_version_has_no_russian_left(page, tmp_path):
+    page.click("#lang-toggle")
+    page.wait_for_selector("html[lang=en] .urgent-item")
+    left = {}
+
+    def check(name):
+        page.wait_for_timeout(500)
+        if found := page.evaluate(RUSSIAN_LEFT):
+            left[name] = found
+
+    assert page.title() == "City map — Road Priority"
+    check("map")
+    page.click(".urgent-item >> nth=0")
+    page.wait_for_selector("#defect-detail h2")
+    check("card")
+    page.keyboard.press("Escape")
+    go(page, "priorities")
+    check("priorities")
+    go(page, "planner")
+    page.click("#plan-form button[type=submit]")
+    page.wait_for_selector("#plan-result:not([hidden])")
+    page.click("#comparison-form button[type=submit]")
+    page.click("#sensitivity-form button[type=submit]")
+    check("planner")
+    go(page, "analytics")
+    check("analytics")
+    attach_photo(page, tmp_path)
+    check("report")
+    page.fill("#coords-input", "51.16, 71.47")  # Astana: an error message of the server
+    page.click("#coords-form button")
+    page.click("#report-form button[type=submit]")
+    page.wait_for_selector("#notice:not([hidden])")
+    assert "km from Petropavl" in page.text_content("#notice")
+    assert left == {}
+
+    page.click("#lang-toggle")
+    page.wait_for_selector("html[lang=ru]")

@@ -89,7 +89,7 @@ EXTRA = f"""
   color: #fff;
 }}
 {PREFIX} .button.primary:hover {{
-  background: #388a68;
+  background: #317c5d;
 }}
 {PREFIX} input[type="range"] {{
   appearance: none;

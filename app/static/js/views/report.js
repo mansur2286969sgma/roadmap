@@ -2,6 +2,7 @@
 import { api, apiForm } from "../core/api.js";
 import { $, $$, escapeHtml } from "../core/dom.js";
 import { level, money, moneyRange, statuses, types } from "../core/format.js";
+import { lang, locale, tr } from "../core/i18n.js";
 import { downscale, readGps } from "../core/image.js";
 import { state } from "../core/state.js";
 import { busy, notice } from "../core/ui.js";
@@ -196,6 +197,7 @@ async function analyze(blob, version) {
   try {
     const form = new FormData();
     form.append("file", blob, "photo.jpg");
+    form.append("language", lang);
     const result = await apiForm("/detect/preview", form);
     if (version !== photoVersion) return;
     const found = result.defects || [];
@@ -273,7 +275,12 @@ function detectionItem(d, i) {
   const grade = isGraded(d)
     ? `<span class="score-badge ${level(d.severity / 5)}">${d.severity}/5</span>`
     : '<span class="score-badge">без оценки</span>';
-  return `<div class="detected-item" data-box="${i}" style="${boxColor(i)}"><span class="box-number">${i + 1}</span><div><strong>${name}</strong>${why}${sure}</div>${grade}</div>`;
+  const several = detections.found.length > 1;
+  const pick =
+    i === detections.chosen
+      ? '<span class="picked">в форме</span>'
+      : `<button type="button" class="text-link" data-pick="${i}">Взять в форму</button>`;
+  return `<div class="detected-item" data-box="${i}" style="${boxColor(i)}"><span class="box-number">${i + 1}</span><div><strong>${name}</strong>${why}${sure}${several ? pick : ""}</div>${grade}</div>`;
 }
 
 /** How the grade was made and what the person should double-check. */
@@ -288,32 +295,55 @@ function severityNote(best, { agreement, vision_error: problem }) {
     : "На фото не с чем сравнить размер. Точнее будет, если в кадре есть колесо, бордюр или обувь.";
 }
 
+let detections = { found: [], result: {}, chosen: 0 };
+
 function renderDetections(found, result) {
+  detections = { found, result, chosen: 0 };
+  drawDetections();
+  if (found.length) fillForm(found[0]);
+}
+
+function drawDetections() {
+  const { found, result, chosen } = detections;
   const status = $("#ai-status");
   status.className = "ai-note";
   if (!found.length) {
     status.textContent = "Нейросеть не нашла дефектов. Если он есть — укажите тип вручную.";
     return;
   }
-  const best = found[0];
-  status.innerHTML = `<strong>ИИ нашёл: ${found.length}</strong> · форма заполнена по №1. ${escapeHtml(severityNote(best, result))}${result.vision_error ? ' <button type="button" class="text-link" data-ai-retry>Повторить</button>' : ""}`;
+  status.innerHTML = `<strong>ИИ нашёл: ${found.length}</strong> <span>· форма заполнена по №${chosen + 1}. ${escapeHtml(severityNote(found[chosen], result))}</span>${result.vision_error ? ' <button type="button" class="text-link" data-ai-retry>Повторить</button>' : ""}`;
   $("#ai-detections").innerHTML = found.map(detectionItem).join("");
-  if (!userTouched.type && types[best.defect_type]) {
-    $("#report-type").value = best.defect_type;
+}
+
+/** Copy a recognised defect into the form. What the person has set by hand stays. */
+function fillForm(defect) {
+  if (!userTouched.type && types[defect.defect_type]) {
+    $("#report-type").value = defect.defect_type;
     $("#ai-type-hint").hidden = false;
   }
   if (!userTouched.severity) {
-    const severity = isGraded(best) ? best.severity : 3;
+    const severity = isGraded(defect) ? defect.severity : 3;
     $("#severity").value = severity;
     $("#severity-value").textContent = severity + " из 5";
-    $("#ai-severity-hint").hidden = !isGraded(best);
+    $("#ai-severity-hint").hidden = !isGraded(defect);
   }
-  if (!userTouched.area && best.area_m2 && $("#report-type").value === best.defect_type) {
-    $("#report-area").value = best.area_m2;
-    $("#ai-area-hint").hidden = false;
+  if (!userTouched.area) {
+    const fits = defect.area_m2 && $("#report-type").value === defect.defect_type;
+    $("#report-area").value = fits ? defect.area_m2 : "";
+    $("#ai-area-hint").hidden = !fits;
   }
   updateQuote();
 }
+
+$("#ai-detections").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-pick]");
+  if (!button) return;
+  detections.chosen = Number(button.dataset.pick);
+  // An explicit choice of another defect replaces the values of the previous one.
+  userTouched = { type: false, severity: false, area: false };
+  drawDetections();
+  fillForm(detections.found[detections.chosen]);
+});
 
 $("#ai-status").addEventListener("click", (event) => {
   if (event.target.closest("[data-ai-retry]") && photoBlob) analyze(photoBlob, photoVersion);
@@ -379,15 +409,7 @@ async function loadSample() {
 }
 
 const dropzone = $("#dropzone");
-dropzone.addEventListener("click", (event) => {
-  if (!event.target.closest("#btn-sample-img")) $("#photo-input").click();
-});
-dropzone.addEventListener("keydown", (event) => {
-  if (event.key === "Enter" || event.key === " ") {
-    event.preventDefault();
-    $("#photo-input").click();
-  }
-});
+$("#photo-pick").addEventListener("click", () => $("#photo-input").click());
 dropzone.addEventListener("dragover", (event) => {
   event.preventDefault();
   dropzone.classList.add("dragover");
@@ -448,7 +470,7 @@ async function renderMyReports() {
   $("#my-reports").innerHTML = items
     .map(
       (r) =>
-        `<li><a href="#track/${encodeURIComponent(r.token)}">${types[r.defect_type] || "Дефект"} · сообщение #${r.id}</a><span class="muted">${new Date(r.created_at).toLocaleDateString("ru-RU")}</span><span class="status-badge" data-status-for="${escapeHtml(r.token)}">…</span></li>`,
+        `<li><a href="#track/${encodeURIComponent(r.token)}">${types[r.defect_type] || "Дефект"} · сообщение #${r.id}</a><span class="muted">${new Date(r.created_at).toLocaleDateString(locale)}</span><span class="status-badge" data-status-for="${escapeHtml(r.token)}">…</span></li>`,
     )
     .join("");
   await Promise.all(
@@ -524,6 +546,6 @@ document.addEventListener("click", async (event) => {
     await navigator.clipboard.writeText(copy.dataset.copyLink);
     copy.textContent = "Ссылка скопирована ✓";
   } catch {
-    prompt("Скопируйте личную ссылку:", copy.dataset.copyLink);
+    prompt(tr("Скопируйте личную ссылку:"), copy.dataset.copyLink);
   }
 });

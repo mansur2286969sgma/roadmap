@@ -1,5 +1,6 @@
 /** Analytics dashboard: KPIs and charts. */
 import { api } from "../core/api.js";
+import { locale } from "../core/i18n.js";
 import { $, escapeHtml } from "../core/dom.js";
 import {
   level,
@@ -34,10 +35,10 @@ export function columnChart(items, { label, value, tip, color = () => "", axis }
   const bars = items
     .map((item) => {
       const v = value(item);
-      return `<div class="column" data-tip="${tip(item)}" aria-label="${label(item)}: ${v}"><span class="column-value">${v || ""}</span><span class="column-bar ${color(item)}" style="height:${(v / max) * 100}%"></span></div>`;
+      return `<div class="column" role="img" data-tip="${tip(item)}" aria-label="${label(item)}: ${v}"><span class="column-value">${v || ""}</span><span class="column-bar ${color(item)}" style="height:${(v / max) * 100}%"></span></div>`;
     })
     .join("");
-  return `<div class="column-chart" role="img">${bars}</div><div class="column-axis">${axis}</div>`;
+  return `<div class="column-chart">${bars}</div><div class="column-axis">${axis}</div>`;
 }
 
 export function barList(rows) {
@@ -105,7 +106,7 @@ export function renderAnalytics(a) {
       tip: (b) =>
         `<strong>${b.count}</strong> дефектов<br>приоритет ${score(b.from)}–${score(b.to)}`,
       color: (b) => level(b.from + 0.001),
-      axis: "<span>0</span><span>0,5</span><span>1</span>",
+      axis: `<span>0</span><span>${(0.5).toLocaleString(locale)}</span><span>1</span>`,
     }) +
     `<div class="chart-legend"><span><i class="dot low"></i>Низкий · ${a.by_level.low}</span><span><i class="dot medium"></i>Средний · ${a.by_level.medium}</span><span><i class="dot high"></i>Высокий · ${a.by_level.high}</span></div>`;
 
@@ -131,7 +132,7 @@ export function renderAnalytics(a) {
     Object.entries(a.by_road_class).map(([key, r]) => ({
       label: roads[key],
       value: r.open,
-      note: `Средний приоритет ${score(r.avg_priority)}`,
+      note: r.open ? `Средний приоритет ${score(r.avg_priority)}` : "Открытых дефектов нет",
       tip: `<strong>${roads[key]}</strong><br>${r.open} открыто · средний балл ${score(r.avg_priority)}`,
     })),
   );

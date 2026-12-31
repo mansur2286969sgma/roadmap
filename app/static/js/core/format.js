@@ -1,4 +1,5 @@
 /** Russian labels and number/date formatting. */
+import { locale } from "./i18n.js";
 export const types = {
   pothole: "Яма",
   bump: "Кочка",
@@ -35,9 +36,9 @@ export const factorHints = {
 
 export const nextStatus = { new: "confirmed", confirmed: "in_progress", in_progress: "fixed" };
 
-export const number = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 });
+export const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
 
-export const decimal = new Intl.NumberFormat("ru-RU", {
+export const decimal = new Intl.NumberFormat(locale, {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
@@ -50,7 +51,7 @@ export const moneyRange = (d) => `от ${number.format(d.cost_low)} до ${money
 export const areaText = (d) =>
   d.area_m2 == null
     ? "Площадь не указана, цена взята из таблицы"
-    : `Площадь ${d.area_m2.toLocaleString("ru-RU")} м² (${d.area_source === "photo" ? "оценка по фото" : "со слов автора"})`;
+    : `Площадь ${d.area_m2.toLocaleString(locale)} м² (${d.area_source === "photo" ? "оценка по фото" : "со слов автора"})`;
 
 /** Road condition grades, best to worst. */
 export const gradeColors = {
@@ -70,7 +71,7 @@ export const badge = (d) =>
 
 export const locationText = (d) => `${d.lat.toFixed(5)}, ${d.lon.toFixed(5)}`;
 
-const pluralRule = new Intl.PluralRules("ru-RU");
+const pluralRule = new Intl.PluralRules(locale);
 
 /** plural(21, "день", "дня", "дней") → "21 день" */
 export const plural = (n, one, few, many) =>
@@ -83,4 +84,4 @@ export const signedScore = (n) => `${n > 0 ? "+" : ""}${score(Math.abs(n) < 1e-1
 export const percent = (n) => `${Math.round(n * 100)}%`;
 
 export const shortDate = (iso) =>
-  new Date(iso + "T00:00:00").toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
+  new Date(iso + "T00:00:00").toLocaleDateString(locale, { day: "numeric", month: "short" });

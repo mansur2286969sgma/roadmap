@@ -9,6 +9,18 @@
       content="Road Priority — объяснимое планирование ремонта дорог Петропавловска. Портфолио-проект."
     />
     <title>Road Priority — Петропавловск</title>
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Road Priority" />
+    <meta property="og:title" content="Road Priority — дороги Петропавловска под контролем" />
+    <meta
+      property="og:description"
+      content="Жители сообщают о ямах, ИИ оценивает опасность, алгоритм планирует ремонт. Residents report road defects, AI grades them, an algorithm plans the repairs."
+    />
+    <meta property="og:url" content="{{origin}}/" />
+    <meta property="og:image" content="{{origin}}/static/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
     <script>
       (() => {
@@ -19,6 +31,19 @@
         if (theme !== "light" && theme !== "dark")
           theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
         document.documentElement.dataset.theme = theme;
+
+        let lang = null;
+        try {
+          lang = localStorage.getItem("road-priority.lang");
+        } catch {}
+        if (lang !== "ru" && lang !== "en")
+          lang = /^(ru|kk|uk|be|ky|uz|tg)/i.test(navigator.language) ? "ru" : "en";
+        document.documentElement.lang = lang;
+        if (lang === "en") {
+          // Hidden until core/i18n.js translates the page; shown anyway if scripts fail to load.
+          document.documentElement.classList.add("translating");
+          setTimeout(() => document.documentElement.classList.remove("translating"), 4000);
+        }
       })();
     </script>
     <link rel="stylesheet" href="/static/vendor/leaflet.css" />
@@ -86,18 +111,20 @@
       <div class="workspace-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
       <nav aria-label="Основная навигация">
         <button class="nav-item active" data-view="map">
-          <svg><use href="#i-map" /></svg><span>Карта города</span><span class="nav-arrow">↗</span>
+          <svg><use href="#i-map" /></svg><span class="nav-full">Карта города</span
+          ><span class="nav-short">Карта</span><span class="nav-arrow">↗</span>
         </button>
         <button class="nav-item" data-view="report">
-          <svg><use href="#i-plus" /></svg><span>Сообщить о дефекте</span
-          ><span class="count-pill nav-pill">AI</span>
+          <svg><use href="#i-plus" /></svg><span class="nav-full">Сообщить о дефекте</span
+          ><span class="nav-short">Сообщить</span><span class="count-pill nav-pill">AI</span>
         </button>
         <button class="nav-item" data-view="priorities">
           <svg><use href="#i-list" /></svg><span>Приоритеты</span
           ><span id="nav-count" class="nav-count">—</span>
         </button>
         <button class="nav-item" data-view="planner">
-          <svg><use href="#i-plan" /></svg><span>Планировщик бюджета</span>
+          <svg><use href="#i-plan" /></svg><span class="nav-full">Планировщик бюджета</span
+          ><span class="nav-short">Бюджет</span>
         </button>
         <button class="nav-item" data-view="analytics">
           <svg><use href="#i-chart" /></svg><span>Аналитика</span>
@@ -124,6 +151,7 @@
         <div class="topbar-right">
           <span class="demo-tag synthetic-note">ДЕМО-ПРОЕКТ</span
           ><a href="/docs" target="_blank" rel="noopener" class="api-link">API ↗</a
+          ><button type="button" class="lang-toggle" id="lang-toggle" data-original>EN</button
           ><button
             type="button"
             class="theme-toggle"
@@ -222,7 +250,11 @@
                 </div>
               </div>
               <div class="map-wrap">
-                <div id="map" class="city-map" aria-label="Карта дефектов Петропавловска"></div>
+                <div
+                  id="city-map"
+                  class="city-map"
+                  aria-label="Карта дефектов Петропавловска"
+                ></div>
                 <div id="tile-warning" class="tile-warning" hidden>
                   Подложка карты недоступна. Проверьте интернет; точки и таблица работают.
                 </div>
@@ -291,16 +323,12 @@
                 <span class="muted">JPG, PNG, WebP · до 10 МБ</span>
               </div>
               <div class="scanner-body">
-                <div
-                  id="dropzone"
-                  class="dropzone"
-                  role="button"
-                  tabindex="0"
-                  aria-label="Добавить фото дефекта"
-                >
-                  <svg class="dropzone-icon"><use href="#i-camera" /></svg>
-                  <strong>Сфотографируйте или выберите фото</strong>
-                  <small>Можно перетащить файл сюда или вставить из буфера (Ctrl+V)</small>
+                <div id="dropzone" class="dropzone">
+                  <button type="button" id="photo-pick" class="dropzone-main">
+                    <svg class="dropzone-icon"><use href="#i-camera" /></svg>
+                    <strong>Сфотографируйте или выберите фото</strong>
+                    <small>Можно перетащить файл сюда или вставить из буфера (Ctrl+V)</small>
+                  </button>
                   <button id="btn-sample-img" type="button" class="button secondary small-button">
                     Пример: фото ямы
                   </button>
@@ -308,6 +336,7 @@
                     type="file"
                     id="photo-input"
                     accept="image/jpeg,image/png,image/webp"
+                    aria-label="Добавить фото дефекта"
                     hidden
                   />
                 </div>
@@ -523,9 +552,7 @@
                 <tbody id="priority-table"></tbody>
               </table>
             </div>
-            <div class="table-footer">
-              Сортировка по убыванию приоритета. Стоимость — условная демонстрационная оценка.
-            </div>
+            <div class="table-footer">Стоимость — ориентир по условным расценкам, а не смета.</div>
           </article>
         </section>
         <section class="view" id="view-planner" aria-labelledby="planner-heading">

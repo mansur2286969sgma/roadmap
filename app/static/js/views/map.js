@@ -31,8 +31,10 @@ export function initMap(config) {
     notice("Не удалось загрузить библиотеку карты. Таблица и планировщик доступны.");
     return;
   }
-  state.map = L.map("map", { zoomControl: false }).setView([config.lat, config.lon], 13);
-  L.control.zoom({ position: "bottomright" }).addTo(state.map);
+  state.map = L.map("city-map", { zoomControl: false }).setView([config.lat, config.lon], 13);
+  L.control
+    .zoom({ position: "bottomright", zoomInTitle: "Приблизить", zoomOutTitle: "Отдалить" })
+    .addTo(state.map);
   const tiles = addTiles(state.map);
   tiles.on("tileerror", () => {
     $("#tile-warning").hidden = false;
