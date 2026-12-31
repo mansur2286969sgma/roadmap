@@ -131,6 +131,34 @@ def test_grade_replaces_the_box_estimate_on_the_matching_defect():
     assert other["defect_type"] == "manhole" and other["severity_source"] == "size"
 
 
+def at(x, y, **changes) -> dict:
+    return {**found(), "bbox": {"x": x, "y": y, "width": 100, "height": 60}, **changes}
+
+
+def test_grade_goes_to_the_pit_the_model_looked_at():
+    # 1000 x 500 photo, the model boxed the pit on the right
+    answer = Assessment(**{**ANSWER, "box_2d": [140, 640, 260, 750]})
+    left, right = at(200, 300, severity=5), at(700, 100, severity=2)
+    result = combine(detection(left, right), answer, (1000, 500))["defects"]
+    assert result[0]["bbox"] == right["bbox"] and result[0]["severity"] == 4
+    assert result[1] == left
+
+
+def test_pit_missed_by_the_detector_is_added_with_its_own_box():
+    answer = Assessment(**{**ANSWER, "box_2d": [800, 0, 1000, 200]})
+    first, second = combine(detection(at(700, 100)), answer, (1000, 500))["defects"]
+    assert first["bbox"] == pytest.approx({"x": 100, "y": 450, "width": 200, "height": 100})
+    assert first["confidence"] is None and second["severity_source"] == "size"
+    alone = combine(detection(), answer, (1000, 500))["defects"]
+    assert alone[0]["bbox"] == first["bbox"]
+
+
+@pytest.mark.parametrize("box", [None, [1, 2, 3], [5, 5, 5, 9], [0, 0, 2000, 10], "x", [None] * 4])
+def test_broken_box_does_not_lose_the_grade(box):
+    answer = parse_answer(reply({**ANSWER, "box_2d": box}))
+    assert answer.severity == 4 and answer.pixel_box((100, 100)) is None
+
+
 def test_combine_without_grade_with_disagreement_and_with_detector_miss():
     one = detection(found())
     assert combine(one, None) == {**one, "agreement": None}

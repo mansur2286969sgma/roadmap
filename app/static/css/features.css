@@ -155,12 +155,21 @@ a.button {
   border-radius: 10px;
   overflow: hidden;
 }
+.photo-stage {
+  background: #152820;
+}
+/* Exactly the size of the picture, so that boxes in percent land on the right place. */
+.photo-frame {
+  position: relative;
+  width: min(100%, calc(380px * var(--ratio, 1.5)));
+  aspect-ratio: var(--ratio, 1.5);
+  margin: 0 auto;
+  overflow: hidden;
+}
 .scan-preview img {
   display: block;
   width: 100%;
-  max-height: 380px;
-  object-fit: contain;
-  background: #152820;
+  height: 100%;
 }
 .scan-preview figcaption {
   font-size: 11px;
@@ -210,6 +219,46 @@ a.button {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: #fcfdfa;
+}
+.detected-item.active {
+  border-color: var(--box-color);
+  box-shadow: 0 0 0 1px var(--box-color);
+}
+.box-number {
+  flex: none;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 12px;
+  background: var(--box-color);
+  --box-ink: #10201a;
+  color: var(--box-ink);
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 24px;
+  text-align: center;
+}
+.photo-box {
+  position: absolute;
+  border: 3px solid var(--box-color);
+  border-radius: 4px;
+  box-shadow:
+    0 0 0 1px #0009,
+    inset 0 0 0 1px #0009;
+  transition: opacity 0.15s;
+}
+.photo-box .box-number {
+  position: absolute;
+  top: -3px;
+  left: -3px;
+  border-radius: 4px 0 6px;
+  box-shadow: 0 0 0 1px #0009;
+}
+.has-active .photo-box:not(.active) {
+  opacity: 0.25;
+}
+.photo-box.active {
+  background: color-mix(in srgb, var(--box-color) 22%, transparent);
 }
 .detected-item > div {
   flex: 1;

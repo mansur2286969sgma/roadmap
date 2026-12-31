@@ -16,7 +16,7 @@ pytestmark = pytest.mark.skipif(not BASE, reason="Set E2E_BASE_URL to run browse
 
 FAKE_DETECTION = {
     "status": "success",
-    "detected_count": 1,
+    "detected_count": 2,
     "annotated_image": None,
     "agreement": True,
     "defects": [
@@ -29,8 +29,16 @@ FAKE_DETECTION = {
             "scale_reference": "бордюр",
             "confidence": 0.88,
             "area_m2": 1.8,
-            "bbox": {"x": 1, "y": 2, "width": 120, "height": 60},
-        }
+            "bbox": {"x": 300, "y": 450, "width": 240, "height": 180},
+        },
+        {
+            "defect_type": "pothole",
+            "raw_class": "pothole",
+            "severity": 3,
+            "severity_source": "size",
+            "confidence": 0.7,
+            "bbox": {"x": 900, "y": 225, "width": 120, "height": 90},
+        },
     ],
 }
 
@@ -138,6 +146,14 @@ def test_report_with_photo_gps_ai_and_tracking(page, tmp_path):
     assert page.input_value("#severity") == "4"  # suggested by the (mocked) model
     assert "половину полосы <b>x</b>" in page.text_content(".detected-reason")  # escaped
     assert "бордюр" in page.text_content("#ai-status")
+    # Number 2 in the list is the pit outlined with number 2, at its place on the photo.
+    assert page.locator("#photo-boxes .box-number").all_text_contents() == ["1", "2"]
+    photo = page.locator("#photo-preview").bounding_box()
+    outline = page.locator("#photo-boxes [data-box='1']").bounding_box()
+    centre = (outline["x"] + outline["width"] / 2 - photo["x"]) / photo["width"]
+    assert abs(centre - 0.75) < 0.01  # x = 900 of 1200
+    page.hover("#ai-detections [data-box='1']")
+    page.wait_for_selector("#photo-boxes .active[data-box='1']")
     page.fill("textarea[name=description]", "E2E: яма у остановки")
     # A slow server: "show on the map" must work before the map data is refreshed.
     page.evaluate(

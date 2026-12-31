@@ -1,6 +1,6 @@
 /** Report form: optional photo with AI suggestion, GPS from the photo, map point, tracking link. */
 import { api, apiForm } from "../core/api.js";
-import { $, escapeHtml } from "../core/dom.js";
+import { $, $$, escapeHtml } from "../core/dom.js";
 import { level, money, moneyRange, statuses, types } from "../core/format.js";
 import { downscale, readGps } from "../core/image.js";
 import { state } from "../core/state.js";
@@ -164,6 +164,7 @@ function showPreview(blob, caption) {
   if (previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = URL.createObjectURL(blob);
   $("#photo-preview").src = previewUrl;
+  $("#photo-boxes").innerHTML = "";
   $("#preview-caption").textContent = caption;
   $("#preview-box").hidden = false;
   $("#dropzone").hidden = true;
@@ -196,15 +197,64 @@ async function analyze(blob, version) {
     form.append("file", blob, "photo.jpg");
     const result = await apiForm("/detect/preview", form);
     if (version !== photoVersion) return;
-    if (result.annotated_image)
+    const found = result.defects || [];
+    await $("#photo-preview")
+      .decode()
+      .catch(() => {});
+    if (version !== photoVersion) return;
+    // Our own numbered boxes match the list; the detector's picture is only a fallback.
+    if (!drawBoxes(found) && result.annotated_image)
       $("#photo-preview").src = "data:image/jpeg;base64," + result.annotated_image;
-    renderDetections(result.defects || [], result.agreement);
+    renderDetections(found, result.agreement);
   } catch (error) {
     if (version !== photoVersion) return;
     status.className = "ai-note";
     status.textContent = `ИИ сейчас недоступен (${error.message}). Заполните тип и серьёзность сами — фото всё равно сохранится.`;
   }
 }
+
+$("#photo-preview").addEventListener("load", ({ target: img }) =>
+  img.parentElement.style.setProperty("--ratio", img.naturalWidth / img.naturalHeight),
+);
+
+const BOX_COLORS = ["#ffb020", "#3ec1ff", "#ff6fae", "#8be04e", "#b79bff", "#ff7a4d"];
+const boxColor = (i) => `--box-color: ${BOX_COLORS[i % BOX_COLORS.length]}`;
+
+/** Outline every defect with the number and colour it has in the list. Returns how many. */
+function drawBoxes(found) {
+  const { naturalWidth: w, naturalHeight: h } = $("#photo-preview");
+  const percent = (value, total) => (Math.min(Math.max(value / total, 0), 1) * 100).toFixed(2);
+  const boxes = found.map((d, i) => {
+    const b = d.bbox;
+    if (!w || !h || !b || ![b.x, b.y, b.width, b.height].every(Number.isFinite)) return "";
+    const left = percent(b.x - b.width / 2, w),
+      top = percent(b.y - b.height / 2, h),
+      right = percent(b.x + b.width / 2, w),
+      bottom = percent(b.y + b.height / 2, h);
+    // Big boxes go below small ones, so that a pit inside another box stays reachable.
+    const order = 1000 - Math.round(((right - left) * (bottom - top)) / 10);
+    return `<div class="photo-box" data-box="${i}" style="${boxColor(i)}; z-index: ${order}; left: ${left}%; top: ${top}%; width: ${right - left}%; height: ${bottom - top}%"><span class="box-number">${i + 1}</span></div>`;
+  });
+  $("#photo-boxes").innerHTML = boxes.join("");
+  return boxes.filter(Boolean).length;
+}
+
+/** Highlight one defect both on the photo and in the list; null clears it. */
+function highlightBox(index) {
+  $("#photo-stage").classList.toggle("has-active", index != null);
+  $$("#photo-boxes [data-box], #ai-detections [data-box]").forEach((el) =>
+    el.classList.toggle("active", el.dataset.box === index),
+  );
+}
+
+[$("#photo-boxes"), $("#ai-detections")].forEach((area) => {
+  const point = (event) => highlightBox(event.target.closest("[data-box]")?.dataset.box ?? null);
+  area.addEventListener("pointerover", point);
+  area.addEventListener("click", point);
+  area.addEventListener("pointerleave", (event) => {
+    if (event.pointerType === "mouse") highlightBox(null);
+  });
+});
 
 /** One recognised defect: type, how sure the detector is, grade and why it is so. */
 function detectionItem(d, i) {
@@ -214,7 +264,7 @@ function detectionItem(d, i) {
       ? ""
       : `<small>Уверенность в находке ${Math.round(d.confidence * 100)}%</small><div class="confidence-bar"><span style="width:${Math.round(d.confidence * 100)}%"></span></div>`;
   const why = d.reason ? `<p class="detected-reason">${escapeHtml(d.reason)}</p>` : "";
-  return `<div class="detected-item"><div><strong>#${i + 1} · ${name}</strong>${why}${sure}</div><span class="score-badge ${level(d.severity / 5)}">${d.severity}/5</span></div>`;
+  return `<div class="detected-item" data-box="${i}" style="${boxColor(i)}"><span class="box-number">${i + 1}</span><div><strong>${name}</strong>${why}${sure}</div><span class="score-badge ${level(d.severity / 5)}">${d.severity}/5</span></div>`;
 }
 
 /** How the grade was made and what the person should double-check. */
@@ -237,7 +287,7 @@ function renderDetections(found, agreement) {
     return;
   }
   const best = found[0];
-  status.innerHTML = `<strong>ИИ нашёл: ${found.length}</strong> · форма заполнена по самому серьёзному. ${escapeHtml(severityNote(best, agreement))}`;
+  status.innerHTML = `<strong>ИИ нашёл: ${found.length}</strong> · форма заполнена по №1. ${escapeHtml(severityNote(best, agreement))}`;
   $("#ai-detections").innerHTML = found.map(detectionItem).join("");
   if (!userTouched.type && types[best.defect_type]) {
     $("#report-type").value = best.defect_type;

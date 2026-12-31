@@ -585,7 +585,7 @@
 :root[data-theme="dark"] .dropzone .dropzone-icon {
   color: #93af82;
 }
-:root[data-theme="dark"] .scan-preview img {
+:root[data-theme="dark"] .photo-stage {
   background: #152820;
 }
 :root[data-theme="dark"] .scan-banner.ok {

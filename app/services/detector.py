@@ -23,6 +23,8 @@ ROBOFLOW_API_KEY = os.getenv("ROBOFLOW_API_KEY", "").strip()
 WORKSPACE_NAME = os.getenv("ROBOFLOW_WORKSPACE") or "mansur2286969sgmas-workspace"
 WORKFLOW_ID = os.getenv("ROBOFLOW_WORKFLOW_ID") or "road-hazard-detection-starter-1794400535881"
 TIMEOUT_SECONDS = 45.0
+# Two models never draw exactly the same box; below this they mean different defects.
+MIN_OVERLAP = 0.15
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
@@ -186,8 +188,38 @@ def detect(image_bytes: bytes) -> dict[str, Any]:
     return parse_response(data, image_size(image_bytes))
 
 
-def combine(detection: dict[str, Any], assessment: Assessment | None) -> dict[str, Any]:
-    """Put the vision model's grade on the worst detected defect.
+def overlap(a: dict[str, Any] | None, b: dict[str, Any] | None) -> float:
+    """Intersection over union of two centre-based boxes, 0 when one is unknown."""
+    if not a or not b or None in (a.get("x"), a.get("y"), b.get("x"), b.get("y")):
+        return 0.0
+
+    def shared(axis: str, side: str) -> float:
+        low = max(a[axis] - a[side] / 2, b[axis] - b[side] / 2)
+        return max(0.0, min(a[axis] + a[side] / 2, b[axis] + b[side] / 2) - low)
+
+    common = shared("x", "width") * shared("y", "height")
+    union = a["width"] * a["height"] + b["width"] * b["height"] - common
+    return common / union if union > 0 else 0.0
+
+
+def graded_defect(
+    defects: list[dict[str, Any]], assessment: Assessment, box: dict[str, float] | None
+) -> dict[str, Any]:
+    """The detected defect the vision model was looking at, or a new one if it is not there."""
+    missed = {"raw_class": "vision", "confidence": None, "bbox": box}
+    if not defects:
+        return missed
+    if box and any(overlap(d["bbox"], d["bbox"]) for d in defects):
+        nearest = max(defects, key=lambda d: overlap(d["bbox"], box))
+        return nearest if overlap(nearest["bbox"], box) >= MIN_OVERLAP else missed
+    # No place given. Same type first: a manhole must not get the grade of a pit.
+    return next((d for d in defects if d["defect_type"] == assessment.defect_type), defects[0])
+
+
+def combine(
+    detection: dict[str, Any], assessment: Assessment | None, size: tuple[int, int] | None = None
+) -> dict[str, Any]:
+    """Put the vision model's grade on the defect it looked at and move it to the top.
 
     ``agreement`` tells the interface how far to trust the result: ``None`` - only the box size was
     used, ``True`` - the vision model graded it, ``False`` - it saw no defect where the detector did.
@@ -205,11 +237,7 @@ def combine(detection: dict[str, Any], assessment: Assessment | None) -> dict[st
         "scale_reference": assessment.scale_reference if assessment.scale_visible else None,
         "area_m2": assessment.area_m2,
     }
-    # Same type first: with a manhole and a pit in one photo the grade must not swap places.
-    main = next(
-        (d for d in defects if d["defect_type"] == assessment.defect_type),
-        defects[0] if defects else {"raw_class": "vision", "confidence": None, "bbox": None},
-    )
+    main = graded_defect(defects, assessment, assessment.pixel_box(size))
     rest = [d for d in defects if d is not main]
     return {**detection, "defects": [{**main, **graded}, *rest], "agreement": True}
 
@@ -227,4 +255,4 @@ def analyze_road_image(image_bytes: bytes, mime_type: str = "image/jpeg") -> dic
             detection = {"defects": [], "annotated_image": None}
         else:
             assessment = grading.result()
-    return combine(detection, assessment)
+    return combine(detection, assessment, image_size(image_bytes))

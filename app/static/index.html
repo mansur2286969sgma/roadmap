@@ -311,7 +311,12 @@
                   />
                 </div>
                 <figure id="preview-box" class="scan-preview" hidden>
-                  <img id="photo-preview" alt="Фото дефекта" />
+                  <div class="photo-stage" id="photo-stage">
+                    <div class="photo-frame">
+                      <img id="photo-preview" alt="Фото дефекта" />
+                      <div id="photo-boxes" aria-hidden="true"></div>
+                    </div>
+                  </div>
                   <figcaption>
                     <span id="preview-caption"></span>
                     <button type="button" id="photo-remove" class="text-link">Убрать фото</button>
