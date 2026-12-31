@@ -418,6 +418,17 @@ def test_phone_layout(page):
         page.wait_for_timeout(300)
         wide = page.evaluate("document.documentElement.scrollWidth - innerWidth")
         assert wide <= 0, f"{view} is {wide}px wider than the screen"
+    page.click(".topbar .about-link")
+    page.wait_for_selector("#view-about.active")
+    assert page.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0
+
+
+def test_about_explains_the_score_with_a_real_defect(page):
+    page.click(".about-link")
+    page.wait_for_selector("#about-example .factor-row")
+    assert page.locator("#about-example .factor-row").count() == 4
+    page.click("#about-example [data-defect]")
+    page.wait_for_selector("#defect-detail h2")
 
 
 def test_home_opens_at_the_top(page):
@@ -474,6 +485,8 @@ def test_english_version_has_no_russian_left(page, tmp_path):
     check("planner")
     go(page, "analytics")
     check("analytics")
+    go(page, "about")
+    check("about")
     attach_photo(page, tmp_path)
     check("report")
     page.fill("#coords-input", "51.16, 71.47")  # Astana: an error message of the server

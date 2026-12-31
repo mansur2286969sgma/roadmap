@@ -120,6 +120,21 @@ jobs:
             -d '{"status":"confirmed"}' https://localhost/defects/1/status)" = 401
           test "$(curl -sk -o /dev/null -w '%{http_code}' -X PATCH -H 'Content-Type: application/json' \
             -H 'X-Admin-Token: ci-token' -d '{"status":"confirmed"}' https://localhost/defects/1/status)" != 401
+      - name: Backup survives a lost report
+        run: |
+          compose="docker compose -f compose.prod.yaml --env-file ci.env"
+          count() { curl -sk https://localhost/stats | python3 -c 'import json,sys; print(json.load(sys.stdin)["reports_count"])'; }
+          curl -skf https://localhost/reports -H 'Content-Type: application/json' \
+            -d '{"lat":54.87,"lon":69.15,"defect_type":"pothole","severity":3,"road_class":"main"}'
+          before=$(count)
+          $compose exec -T backup sh /backup.sh once
+          $compose exec -T db psql -U road road_priority -c 'TRUNCATE reports CASCADE'
+          test "$(count)" = 0
+          $compose stop app
+          $compose exec -T backup sh /backup.sh restore "$(cat backups/latest.txt)"
+          $compose start app
+          for i in $(seq 1 30); do curl -skf https://localhost/ready && break; sleep 2; done
+          test "$(count)" = "$before"
       - name: Logs on failure
         if: failure()
         run: docker compose -f compose.prod.yaml --env-file ci.env logs --tail 100

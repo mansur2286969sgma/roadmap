@@ -5,6 +5,7 @@ import { $, $$ } from "./core/dom.js";
 import { badge, number, types } from "./core/format.js";
 import { state } from "./core/state.js";
 import { notice } from "./core/ui.js";
+import { drawAbout } from "./views/about.js";
 import { loadAnalytics } from "./views/analytics.js";
 import { openDefect } from "./views/defect.js";
 import { drawMap, focusZone, initMap, setMapLayer } from "./views/map.js";
@@ -24,6 +25,7 @@ export const VIEW_TITLES = {
   planner: "Планировщик бюджета",
   analytics: "Аналитика",
   track: "Моё сообщение",
+  about: "О проекте",
 };
 const ALIASES = { scanner: "report" };
 
@@ -95,6 +97,7 @@ async function loadAndDraw() {
   if (!state.map) initMap(stats.map);
   drawMap();
   drawTable();
+  drawAbout();
   updateRequiredOptions();
   if (state.activeView === "report") initReportMap();
   state.analyticsData = null;

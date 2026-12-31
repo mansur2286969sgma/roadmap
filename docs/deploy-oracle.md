@@ -91,9 +91,28 @@ cd ~/roadmap
 git pull && docker compose -f compose.prod.yaml up -d --build      # обновить
 docker compose -f compose.prod.yaml restart caddy                   # если менялся deploy/Caddyfile
 docker compose -f compose.prod.yaml logs -f app                     # логи
-docker compose -f compose.prod.yaml exec db \
-  pg_dump -U road road_priority > backup-$(date +%F).sql            # резервная копия
 ```
 
+### Резервные копии
+
+Сервис `backup` раз в сутки складывает базу и фото в `~/roadmap/backups` и хранит последние 7 копий
+(`BACKUP_KEEP` в `.env`). На самом сервере они спасают от ошибки, но не от потери сервера, поэтому иногда
+скачивай копию себе: двойной клик по `scripts/download-backup.cmd`. Она появится в папке `roadmap-backups`
+рядом с проектом. Ключ `roadmap-ssh-key*.key` скрипт ищет там же.
+
+```bash
+docker compose -f compose.prod.yaml exec backup sh /backup.sh once  # копия прямо сейчас
+```
+
+Восстановить копию, на этом же сервере или на новом (файл сначала положи в `~/roadmap/backups`):
+
+```bash
+docker compose -f compose.prod.yaml stop app
+docker compose -f compose.prod.yaml exec backup sh /backup.sh restore road-2026-12-31-173150.tar.gz
+docker compose -f compose.prod.yaml start app
+```
+
+Копия сначала разворачивается в отдельную базу. Если файл повреждён, текущие данные остаются на месте.
+
 Oracle может забрать бесплатный сервер, если он долго простаивает. Условия описаны
-на странице Always Free Resources; держи резервную копию базы у себя.
+на странице Always Free Resources. Поэтому копия на своём компьютере обязательна.

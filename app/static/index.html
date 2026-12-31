@@ -93,6 +93,10 @@
             d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
           />
         </symbol>
+        <symbol id="i-info" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 11v5.5M12 7.6v.1" />
+        </symbol>
         <symbol id="i-locate" viewBox="0 0 24 24">
           <circle cx="12" cy="12" r="3" />
           <path d="M12 2v3m0 14v3M2 12h3m14 0h3" />
@@ -150,6 +154,8 @@
         </div>
         <div class="topbar-right">
           <span class="demo-tag synthetic-note">ДЕМО-ПРОЕКТ</span
+          ><a href="#about" class="about-link" aria-label="О проекте"
+            ><svg><use href="#i-info" /></svg><span>О проекте</span></a
           ><a href="/docs" target="_blank" rel="noopener" class="api-link">API ↗</a
           ><button type="button" class="lang-toggle" id="lang-toggle" data-original>EN</button
           ><button
@@ -470,6 +476,154 @@
               </article>
             </div>
           </div>
+        </section>
+        <section class="view" id="view-about" aria-labelledby="about-heading">
+          <div class="page-heading">
+            <div>
+              <div class="eyebrow">О ПРОЕКТЕ</div>
+              <h1 id="about-heading">Какую яму чинить первой<span class="accent-dot">?</span></h1>
+              <p class="about-lead">
+                Денег на все дороги сразу не хватает. Сайт собирает сообщения жителей, считает,
+                насколько опасен каждый дефект, и подбирает ремонты под бюджет. Любое решение можно
+                открыть и увидеть, из чего оно сложилось.
+              </p>
+            </div>
+          </div>
+          <article class="card about-card">
+            <h2>Путь одного сообщения</h2>
+            <ol class="about-steps">
+              <li>
+                <h3>Фото</h3>
+                <p>Житель снимает дефект. Место берётся из GPS снимка или отмечается на карте.</p>
+              </li>
+              <li>
+                <h3>Оценка</h3>
+                <p>
+                  Roboflow находит дефекты на фото, Gemini ставит каждому от 1 до 5 и объясняет
+                  почему. Последнее слово за человеком.
+                </p>
+              </li>
+              <li>
+                <h3>Объединение</h3>
+                <p>
+                  Сообщения об одном дефекте в радиусе 15 метров становятся одной точкой. Чем больше
+                  подтверждений, тем выше приоритет.
+                </p>
+              </li>
+              <li>
+                <h3>Приоритет</h3>
+                <p>
+                  Балл от 0 до 1 складывается из серьёзности, подтверждений, класса дороги и
+                  давности.
+                </p>
+              </li>
+              <li>
+                <h3>План</h3>
+                <p>
+                  Алгоритм находит набор ремонтов с наибольшей пользой, который помещается в бюджет.
+                </p>
+              </li>
+              <li>
+                <h3>Проверка</h3>
+                <p>ИИ сравнивает фото до и после ремонта. Статус меняет только человек.</p>
+              </li>
+            </ol>
+          </article>
+          <div class="about-grid">
+            <article class="card about-card" id="about-example"></article>
+            <article class="card about-card">
+              <h2>Почему не самые опасные подряд</h2>
+              <p>
+                Условный пример: бюджет 300 000 ₸ и три дефекта. Польза ремонта — это приоритет,
+                умноженный на серьёзность.
+              </p>
+              <table class="about-table">
+                <thead>
+                  <tr>
+                    <th>Дефект</th>
+                    <th>Цена</th>
+                    <th>Польза</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>А, серьёзность 5</td>
+                    <td data-money="250000"></td>
+                    <td data-num="0.8"></td>
+                  </tr>
+                  <tr class="chosen">
+                    <td>Б, серьёзность 4</td>
+                    <td data-money="150000"></td>
+                    <td data-num="0.52"></td>
+                  </tr>
+                  <tr class="chosen">
+                    <td>В, серьёзность 4</td>
+                    <td data-money="150000"></td>
+                    <td data-num="0.5"></td>
+                  </tr>
+                </tbody>
+              </table>
+              <p>
+                Если взять самый опасный, на второй ремонт денег уже нет. Б и В вместе дают больше
+                пользы за те же деньги, поэтому в план попадут они. Если А чинить обязательно, его
+                можно закрепить в плане и увидеть, чем придётся поступиться.
+              </p>
+              <button type="button" class="text-link" data-go="planner">
+                Попробовать в планировщике →
+              </button>
+            </article>
+            <article class="card about-card">
+              <h2>Что делать, если ИИ ошибся</h2>
+              <ul class="about-list">
+                <li>
+                  Две модели проверяют друг друга. Если вторая не видит дефекта, сайт просит
+                  посмотреть внимательнее.
+                </li>
+                <li>Дефект, который заметил только Gemini, получает не больше 3 из 5.</li>
+                <li>Если модель не ответила, сайт не придумывает оценку: её ставит человек.</li>
+                <li>Любую оценку можно исправить до отправки.</li>
+              </ul>
+            </article>
+            <article class="card about-card">
+              <h2>Чего сайт не умеет</h2>
+              <ul class="about-list">
+                <li>
+                  Измерить глубину по одному фото нельзя. Оценка ИИ предварительная, это не
+                  обследование дороги.
+                </li>
+                <li>
+                  Цены ремонта условные, а веса факторов выбраны автором, а не взяты из статистики
+                  аварий.
+                </li>
+                <li>Место без точки не значит хорошая дорога: оттуда просто не писали.</li>
+                <li>
+                  Сайт не связан с акиматом. Он готовит текст обращения, а подаёт его сам житель
+                  через eOtinish.
+                </li>
+              </ul>
+            </article>
+          </div>
+          <article class="card about-card about-author">
+            <div>
+              <h2>Кто это сделал</h2>
+              <p>
+                Мансур, студент Северо-Казахстанского университета, изучает информационные системы.
+                Придумал идею, выбрал решения и дизайн, проверил ИИ на разных фото и запустил сайт
+                на своём сервере.
+              </p>
+            </div>
+            <div class="about-links">
+              <a
+                class="button secondary"
+                href="https://github.com/mansur2286969sgma/roadmap"
+                target="_blank"
+                rel="noopener"
+                >Код на GitHub ↗</a
+              ><a class="button secondary" href="/docs" target="_blank" rel="noopener"
+                >Документация API ↗</a
+              >
+            </div>
+          </article>
         </section>
         <section class="view" id="view-track" aria-labelledby="track-heading">
           <div class="page-heading">
@@ -815,7 +969,7 @@
         </section>
         <footer class="footer">
           <span><strong>roadpriority</strong> / Сделаем решения прозрачнее.</span
-          ><span>Петропавловск · Портфолио-проект</span>
+          ><a href="#about">О проекте</a>
         </footer>
       </main>
     </div>

@@ -12,3 +12,4 @@ docs/
 .env.*
 data/
 eval/
+backups/

@@ -769,6 +769,25 @@
     color: #dfeae2;
   }
 }
+:root[data-theme="dark"] .about-link {
+  color: #a0a6a1;
+}
+:root[data-theme="dark"] .about-card p,
+:root[data-theme="dark"] .about-card li {
+  color: #a0a6a1;
+}
+:root[data-theme="dark"] .about-steps li::before {
+  background: #1a1c17;
+  color: #91b184;
+}
+:root[data-theme="dark"] .about-table .chosen td {
+  background: #181a16;
+}
+@media (max-width: 700px) {
+  :root[data-theme="dark"] .topbar .about-link {
+    color: #dfeae2;
+  }
+}
 
 /* Подложка карты и элементы Leaflet */
 :root[data-theme="dark"] .leaflet-tile-pane {

@@ -26,7 +26,6 @@ export const exact = {
   "Переключить тёмную тему": "Toggle dark theme",
   "Без регистрации": "No sign-up",
   "/ Сделаем решения прозрачнее.": "/ Making decisions transparent.",
-  "Петропавловск · Портфолио-проект": "Petropavl · Portfolio project",
   Закрыть: "Close",
 
   // Labels from the data
@@ -507,6 +506,69 @@ export const exact = {
   "Открытых дефектов нет": "No open defects",
   "Открытые дефекты — статусы «Новый» и «Подтверждён». Данные синтетические.":
     "Open defects have the status New or Confirmed. The data is synthetic.",
+
+  // About
+  "О ПРОЕКТЕ": "ABOUT THE PROJECT",
+  "О проекте": "About",
+  "Какую яму чинить первой": "Which pothole comes first",
+  "Денег на все дороги сразу не хватает. Сайт собирает сообщения жителей, считает, насколько опасен каждый дефект, и подбирает ремонты под бюджет. Любое решение можно открыть и увидеть, из чего оно сложилось.":
+    "There is never enough money for every road at once. The site collects reports from residents, works out how dangerous each defect is and fits the repairs into a budget. Any decision can be opened to see what it is made of.",
+  "Путь одного сообщения": "The path of one report",
+  Фото: "Photo",
+  "Житель снимает дефект. Место берётся из GPS снимка или отмечается на карте.":
+    "A resident takes a photo. The place comes from its GPS or is marked on the map.",
+  Оценка: "Grading",
+  "Roboflow находит дефекты на фото, Gemini ставит каждому от 1 до 5 и объясняет почему. Последнее слово за человеком.":
+    "Roboflow finds the defects, Gemini grades each from 1 to 5 and says why. A person has the last word.",
+  Объединение: "Merging",
+  "Сообщения об одном дефекте в радиусе 15 метров становятся одной точкой. Чем больше подтверждений, тем выше приоритет.":
+    "Reports of the same defect within 15 metres become one point. The more confirmations, the higher the priority.",
+  "Балл от 0 до 1 складывается из серьёзности, подтверждений, класса дороги и давности.":
+    "A score from 0 to 1 combines severity, confirmations, road class and age.",
+  План: "Plan",
+  "Алгоритм находит набор ремонтов с наибольшей пользой, который помещается в бюджет.":
+    "An algorithm finds the set of repairs with the most benefit that fits the budget.",
+  Проверка: "Check",
+  "ИИ сравнивает фото до и после ремонта. Статус меняет только человек.":
+    "AI compares the photos before and after the repair. Only a person changes the status.",
+  "Из чего складывается балл": "What the score is made of",
+  "У каждого фактора свой вес. Сумма умножается на опасность типа: яма важнее стёртой разметки.":
+    "Every factor has a weight. The sum is multiplied by the danger of the type: a pothole matters more than worn markings.",
+  "Самый срочный дефект на сайте прямо сейчас:": "The most urgent defect on the site right now:",
+  "Когда появится первое сообщение, здесь будет разбор настоящего дефекта.":
+    "After the first report a real defect will be explained here.",
+  "Почему не самые опасные подряд": "Why not simply the most dangerous first",
+  "Условный пример: бюджет 300 000 ₸ и три дефекта. Польза ремонта — это приоритет, умноженный на серьёзность.":
+    "A made-up example: a budget of 300,000 ₸ and three defects. The benefit of a repair is its priority multiplied by severity.",
+  Цена: "Cost",
+  "А, серьёзность 5": "A, severity 5",
+  "Б, серьёзность 4": "B, severity 4",
+  "В, серьёзность 4": "C, severity 4",
+  "Если взять самый опасный, на второй ремонт денег уже нет. Б и В вместе дают больше пользы за те же деньги, поэтому в план попадут они. Если А чинить обязательно, его можно закрепить в плане и увидеть, чем придётся поступиться.":
+    "Take the most dangerous one and there is no money left for a second repair. B and C together bring more benefit within the same budget, so they make the plan. If A is a must, it can be fixed in the plan to see what has to be given up.",
+  "Попробовать в планировщике →": "Try it in the planner →",
+  "Что делать, если ИИ ошибся": "When AI gets it wrong",
+  "Две модели проверяют друг друга. Если вторая не видит дефекта, сайт просит посмотреть внимательнее.":
+    "Two models check each other. If the second one sees no defect, the site asks you to look closer.",
+  "Дефект, который заметил только Gemini, получает не больше 3 из 5.":
+    "A defect that only Gemini noticed gets at most 3 of 5.",
+  "Если модель не ответила, сайт не придумывает оценку: её ставит человек.":
+    "If a model does not answer, the site does not invent a grade: a person sets it.",
+  "Любую оценку можно исправить до отправки.": "Any grade can be corrected before sending.",
+  "Чего сайт не умеет": "What the site cannot do",
+  "Измерить глубину по одному фото нельзя. Оценка ИИ предварительная, это не обследование дороги.":
+    "Depth cannot be measured from one photo. An AI grade is a first estimate, not a road inspection.",
+  "Цены ремонта условные, а веса факторов выбраны автором, а не взяты из статистики аварий.":
+    "Repair costs are illustrative, and the weights were chosen by the author, not derived from accident statistics.",
+  "Место без точки не значит хорошая дорога: оттуда просто не писали.":
+    "No point on the map does not mean a good road: nobody has reported it yet.",
+  "Сайт не связан с акиматом. Он готовит текст обращения, а подаёт его сам житель через eOtinish.":
+    "The site is not connected to the city administration. It prepares the appeal, and the resident submits it through eOtinish.",
+  "Кто это сделал": "Who made it",
+  "Мансур, студент Северо-Казахстанского университета, изучает информационные системы. Придумал идею, выбрал решения и дизайн, проверил ИИ на разных фото и запустил сайт на своём сервере.":
+    "Mansur, a student of information systems at North Kazakhstan University. He came up with the idea, chose the solutions and the design, tested the AI on different photos and launched the site on his own server.",
+  "Код на GitHub ↗": "Code on GitHub ↗",
+  "Документация API ↗": "API documentation ↗",
 };
 
 const N = "([\\d\\s,.\u00a0]+)";

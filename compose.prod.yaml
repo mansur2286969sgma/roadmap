@@ -40,6 +40,26 @@ services:
     depends_on:
       db:
         condition: service_healthy
+  backup:
+    build: deploy/db
+    restart: unless-stopped
+    init: true
+    entrypoint: ["sh", "/backup.sh"]
+    command: ["loop"]
+    environment:
+      PGHOST: db
+      PGUSER: road
+      PGPASSWORD: ${DB_PASSWORD}
+      BACKUP_KEEP: ${BACKUP_KEEP:-7}
+    volumes:
+      - ./deploy/backup.sh:/backup.sh:ro
+      - ./backups:/backups
+      - photo_data:/photos
+    depends_on:
+      db:
+        condition: service_healthy
+      app: # creates the tables on the first start
+        condition: service_started
   caddy:
     image: caddy:2
     restart: unless-stopped
