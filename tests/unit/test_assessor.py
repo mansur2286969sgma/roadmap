@@ -232,6 +232,13 @@ def test_thoughts_are_skipped_and_long_text_is_cut():
     assert len(parse_answer(data).defects[0].reason) == 200
 
 
+def test_gravel_without_a_hole_cannot_get_a_high_grade():
+    assert grade(hole_visible=False, severity=4).severity == 2
+    assert grade(hole_visible=False, severity=1).severity == 1
+    assert grade(hole_visible=True, severity=4).severity == 4
+    assert grade(hole_visible=False, severity=4, defect_type="manhole").severity == 4
+
+
 def test_one_broken_entry_does_not_lose_the_others():
     answer = parse_answer(reply({**ANSWER, "severity": 9}, ANSWER))
     assert [d.severity for d in answer.defects] == [4]

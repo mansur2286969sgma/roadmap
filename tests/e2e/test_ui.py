@@ -169,7 +169,12 @@ def test_report_with_photo_gps_ai_and_tracking(page, tmp_path):
     )
     page.click("#report-form button[type=submit]")
     page.wait_for_selector("#report-result:has-text('Фото прикреплено')")
-    link = page.input_value(".track-link input")
+    link = page.get_attribute("[data-copy-link]", "data-copy-link")
+    # The next step: an appeal with the photo and the address typed by the person.
+    page.fill("#sent-appeal [data-appeal-address]", "ул. Абая, 12 $&")
+    page.press("#sent-appeal [data-appeal-address]", "Enter")  # must not send the report again
+    appeal = page.input_value("#sent-appeal [data-appeal-text]")
+    assert "Адрес: ул. Абая, 12 $&\n" in appeal and "4 из 5" in appeal
     assert "#track/" in link
     page.wait_for_selector("#my-reports li")
     page.click("[data-focus-defect]")
@@ -237,7 +242,7 @@ def test_repair_check_and_appeal(page, tmp_path):
     )
     page.goto(f"{BASE}/#defect/{defect}")
     page.click(".appeal summary")
-    text = page.input_value("#appeal-text")
+    text = page.input_value(".appeal [data-appeal-text]")
     assert "54.90100, 69.20100" in text and "3 из 5" in text and "[улица" in text
 
     for status in ("confirmed", "in_progress"):
@@ -266,6 +271,32 @@ def test_repair_check_and_appeal(page, tmp_path):
     page.wait_for_selector(".repair-check.good")
     assert "Ровная <b>заплатка</b>" in page.text_content(".repair-check")
     assert len(checked) == 1
+
+
+def test_home_shows_the_last_repair_only_when_there_is_one(page):
+    assert page.is_visible("#budget-teaser") and page.is_hidden("#repair-card")
+    picture = "/static/sample_pothole.jpg"
+    repair = {
+        "defect_id": 7,
+        "defect_type": "pothole",
+        "before_url": picture,
+        "after_url": picture,
+        "days": 21,
+    }
+
+    def stats(route):
+        answer = route.fetch()
+        route.fulfill(response=answer, json={**answer.json(), "latest_repair": repair})
+
+    page.route("**/stats", stats)
+    page.reload()
+    page.wait_for_selector("#repair-card")
+    assert page.is_hidden("#budget-teaser")
+    assert "Яма #7: отремонтировано за 21 день" in page.text_content("#repair-card")
+    page.focus("#repair-card input")
+    page.keyboard.press("Home")
+    clip = "getComputedStyle(document.querySelector('.repair-after')).clipPath"
+    assert page.evaluate(clip) == "inset(0px 0px 0px 0%)"
 
 
 def test_theme_toggle_is_remembered(page):

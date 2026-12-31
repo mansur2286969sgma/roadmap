@@ -594,20 +594,19 @@ a.button {
   border: 1px solid #d3e4c5;
   font-size: 12.5px;
   line-height: 1.55;
+  grid-template-columns: minmax(0, 1fr);
 }
-.track-link {
+.sent-links {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 18px;
 }
-.track-link input {
-  flex: 1;
-  min-width: 0;
-  font-size: 11.5px;
-  border: 1px solid #d7e1cc;
-  border-radius: 6px;
-  padding: 8px 10px;
-  background: #fff;
-  color: var(--ink);
+.sent-links .text-link {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
 }
 .my-reports .card-header {
   padding-bottom: 6px;
@@ -761,18 +760,167 @@ a.button {
 .appeal .detail-caption {
   margin: 10px 0;
 }
-.appeal textarea {
+.appeal > div {
+  margin-top: 12px;
+}
+.appeal-panel {
+  margin-top: 6px;
+  padding: 18px;
+  border: 1px solid #b9c98f;
+  border-radius: 10px;
+  background: #f7faee;
+  color: var(--ink);
+}
+.appeal-panel h3 {
+  margin: 0;
+  font-size: 17px;
+}
+.appeal-panel > p:not(.detail-caption) {
+  margin: 4px 0 14px;
+}
+.appeal-address {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.appeal-address input,
+[data-appeal-text] {
+  box-sizing: border-box;
   width: 100%;
-  margin-bottom: 8px;
-  padding: 10px 12px;
+  padding: 11px 12px;
   border: 1px solid #dfe4d9;
-  border-radius: 6px;
+  border-radius: 7px;
   background: #fff;
   color: var(--ink);
   font: inherit;
   font-size: 13px;
-  line-height: 1.5;
+  font-weight: 400;
+  line-height: 1.55;
+}
+[data-appeal-text] {
+  margin: 0 0 10px;
+  min-width: 0;
+  max-width: 100%;
+  field-sizing: content;
   resize: vertical;
+}
+.appeal-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+.appeal-actions .button {
+  justify-content: center;
+  text-align: center;
+}
+[data-appeal] > .detail-caption {
+  margin: 12px 0 0;
+}
+.repair-card {
+  overflow: hidden;
+  margin-top: auto;
+}
+.repair-slider {
+  --at: 50%;
+  position: relative;
+  aspect-ratio: 5 / 3;
+  background: #152820;
+}
+.repair-slider img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.repair-after {
+  clip-path: inset(0 0 0 var(--at));
+}
+.repair-tag {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  --tag-bg: #0f1814;
+  --tag-ink: #e3ebe4;
+  background: var(--tag-bg);
+  color: var(--tag-ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+.repair-tag.after {
+  left: auto;
+  right: 10px;
+  --tag-bg: #dfeab9;
+  --tag-ink: #14271d;
+}
+.repair-handle {
+  --handle: #dfeab9;
+  --handle-ink: #14271d;
+  position: absolute;
+  top: 50%;
+  left: var(--at);
+  width: 30px;
+  height: 30px;
+  margin: -15px 0 0 -15px;
+  border-radius: 50%;
+  background: var(--handle);
+  color: var(--handle-ink);
+  font-weight: 800;
+  line-height: 30px;
+  text-align: center;
+}
+.repair-handle::before,
+.repair-handle::after {
+  content: "";
+  position: absolute;
+  left: 14px;
+  width: 2px;
+  height: 400px;
+  background: var(--handle);
+}
+.repair-handle::before {
+  bottom: 100%;
+}
+.repair-handle::after {
+  top: 100%;
+}
+.repair-slider {
+  overflow: hidden;
+  isolation: isolate;
+}
+.repair-slider input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+.repair-slider:focus-within {
+  outline: 3px solid #8fb8a1;
+  outline-offset: -3px;
+}
+.repair-info {
+  display: grid;
+  gap: 5px;
+  padding: 16px 20px 18px;
+  font-size: 13px;
+}
+.repair-info h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.repair-info strong {
+  color: var(--green);
+}
+.repair-info .text-link {
+  justify-self: start;
+  margin-top: 4px;
 }
 .after-photo-form {
   display: grid;

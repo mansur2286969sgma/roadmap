@@ -9,6 +9,7 @@ import { openDefect } from "./views/defect.js";
 import { drawMap, focusZone, initMap, setMapLayer } from "./views/map.js";
 import { exportPlan, invalidatePlan, updateRequiredOptions } from "./views/planner.js";
 import { drawTable } from "./views/priorities.js";
+import { drawRepair } from "./views/repair.js";
 import { initReportMap } from "./views/report.js";
 import { applyScenario, renderSavedScenarios } from "./views/scenarios.js";
 import { loadTrack } from "./views/track.js";
@@ -89,6 +90,7 @@ async function loadAndDraw() {
     (state.defects.length
       ? '<p class="empty">Открытых дефектов нет — всё отремонтировано.</p>'
       : '<p class="empty">Пока ни одного сообщения.<br /><a href="#report">Сообщить о первом дефекте →</a></p>');
+  drawRepair(stats.latest_repair);
   if (!state.map) initMap(stats.map);
   drawMap();
   drawTable();

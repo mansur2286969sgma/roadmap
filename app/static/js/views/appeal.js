@@ -1,5 +1,5 @@
 /** Ready-made text of an appeal to the city administration, built from the defect card. */
-import { $, escapeHtml } from "../core/dom.js";
+import { escapeHtml } from "../core/dom.js";
 import { locationText } from "../core/format.js";
 import { notice } from "../core/ui.js";
 
@@ -45,20 +45,48 @@ export function appealText(d) {
     .join("\n");
 }
 
-export function appealHtml(d) {
-  if (d.status === "fixed") return "";
-  return `<details class="appeal"><summary>Обращение в акимат</summary><p class="detail-caption">Допишите адрес и контакты в скобках, скопируйте текст и отправьте его через <a href="${PORTAL}" target="_blank" rel="noopener">eOtinish ↗</a>. Сайт сам ничего не отправляет.</p><textarea id="appeal-text" rows="19" aria-label="Текст обращения">${escapeHtml(appealText(d))}</textarea><button type="button" class="button secondary compact-button" id="copy-appeal">Скопировать текст</button></details>`;
+const ADDRESS = /^Адрес: .*$/m;
+
+/** Address field and editable text. Works both in the defect card and right after sending. */
+function appealBody(d) {
+  return `<label class="appeal-address">Адрес или ориентир<input type="text" data-appeal-address maxlength="200" placeholder="Например: ул. Абая, 12, напротив магазина" /></label><textarea data-appeal-text rows="22" aria-label="Текст обращения">${escapeHtml(appealText(d))}</textarea><div class="appeal-actions"><button type="button" class="button primary" data-copy-appeal>Скопировать текст</button><a class="button secondary" href="${PORTAL}" target="_blank" rel="noopener">Открыть eOtinish ↗</a></div><p class="detail-caption">Впишите в конце ФИО и телефон. Сайт сам ничего не отправляет: обращение подаёте вы.</p>`;
 }
 
-export function bindAppeal() {
-  $("#copy-appeal")?.addEventListener("click", async () => {
-    const field = $("#appeal-text");
-    try {
-      await navigator.clipboard.writeText(field.value);
-      $("#copy-appeal").textContent = "Скопировано ✓";
-    } catch {
-      field.select();
-      notice("Браузер не дал скопировать. Текст выделен — нажмите Ctrl+C.");
-    }
-  });
+export function appealHtml(d) {
+  if (d.status === "fixed") return "";
+  return `<details class="appeal"><summary>Обращение в акимат</summary><div data-appeal>${appealBody(d)}</div></details>`;
 }
+
+export function appealPanel(d) {
+  return `<section class="appeal-panel" data-appeal><h3>Отправьте обращение в акимат</h3><p>Текст уже готов. Осталось дописать адрес.</p>${appealBody(d)}</section>`;
+}
+
+const textOf = (element) => element.closest("[data-appeal]").querySelector("[data-appeal-text]");
+
+document.addEventListener("input", (event) => {
+  if (!event.target.matches("[data-appeal-address]")) return;
+  const field = textOf(event.target);
+  const address = event.target.value.trim() || "[улица, дом или ориентир]";
+  // Only this line changes: whatever the person has typed elsewhere stays.
+  field.value = field.value.replace(ADDRESS, () => `Адрес: ${address}`);
+});
+
+document.addEventListener("keydown", (event) => {
+  // The panel sits inside the report form, where Enter would send the report again.
+  if (event.key === "Enter" && event.target.matches?.("[data-appeal-address]"))
+    event.preventDefault();
+});
+
+document.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-copy-appeal]");
+  if (!button) return;
+  const field = textOf(button);
+  try {
+    await navigator.clipboard.writeText(field.value);
+    button.textContent = "Скопировано ✓";
+    setTimeout(() => (button.textContent = "Скопировать текст"), 2500);
+  } catch {
+    field.select();
+    notice("Браузер не дал скопировать. Текст выделен — нажмите Ctrl+C.");
+  }
+});

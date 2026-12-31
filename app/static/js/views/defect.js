@@ -18,7 +18,7 @@ import {
 import { planViews, state } from "../core/state.js";
 import { busy, notice } from "../core/ui.js";
 import { refresh } from "../main.js";
-import { appealHtml, bindAppeal } from "./appeal.js";
+import { appealHtml } from "./appeal.js";
 import {
   afterPhotoForm,
   checkRepair,
@@ -82,7 +82,6 @@ export async function openDefect(id) {
       .join(
         "",
       )}<p class="detail-caption">${snapshot ? `Сценарий: ${escapeHtml(state.scenarioName)}. ` : "Общие веса. "}Вклад = фактор × вес × опасность типа. Сумма вкладов: ${score(d.priority)} из 1.<br>Первое сообщение: ${new Date(d.first_reported_at).toLocaleDateString("ru-RU")}. ${areaText(d)}. Ремонт ${moneyRange(d)}: ориентир по условным расценкам, а не смета.</p>${nextStatus[d.status] && state.adminRequired && !adminToken() ? '<p class="detail-caption admin-note">🔒 Демо-версия: смена статуса доступна администратору.</p>' : ""}${nextStatus[d.status] ? `<form class="detail-status-form" id="status-form"><label>Следующий статус<select name="status"><option value="${nextStatus[d.status]}">${statuses[nextStatus[d.status]]}</option></select></label><button type="submit" class="button primary">Обновить</button></form>` : '<p class="detail-caption">Дефект устранён. Новое сообщение создаст новый дефект.</p>'}<ul class="history-list">${d.status_history.map((h) => `<li>${new Date(h.changed_at).toLocaleString("ru-RU")} · ${statuses[h.old_status]} → ${statuses[h.new_status]}</li>`).join("")}</ul>${appealHtml(d)}${afterPhotoForm(d)}`;
-    bindAppeal();
     body
       .querySelector("[data-check-repair]")
       ?.addEventListener("click", (event) =>

@@ -7,6 +7,7 @@ import { state } from "../core/state.js";
 import { busy, notice } from "../core/ui.js";
 import { refresh } from "../main.js";
 import { addTiles } from "./map.js";
+import { appealPanel } from "./appeal.js";
 import { invalidatePlan } from "./planner.js";
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
@@ -496,24 +497,32 @@ $("#report-form").addEventListener("submit", (event) => {
     const link = trackUrl(result.tracking_token);
     $("#report-result").className = "form-result success report-success";
     $("#report-result").innerHTML =
-      `<strong>✓ Сообщение #${result.id} принято.${escapeHtml(photoNote)}</strong><span>Дефект #${result.defect_id} уже на карте. Сохраните личную ссылку, чтобы следить за статусом:</span><div class="track-link"><input readonly value="${escapeHtml(link)}" aria-label="Ссылка на сообщение" /><button type="button" class="button secondary compact-button" data-copy-link>Копировать</button></div><div class="plan-actions"><button type="button" class="button primary compact-button" data-focus-defect="${result.defect_id}">Показать на карте города ↗</button><a class="button secondary compact-button" href="#track/${encodeURIComponent(result.tracking_token)}">Статус сообщения</a></div>`;
+      `<strong>✓ Сообщение #${result.id} принято.${escapeHtml(photoNote)}</strong><div class="sent-links"><button type="button" class="text-link" data-focus-defect="${result.defect_id}">Показать на карте</button><a class="text-link" href="#track/${encodeURIComponent(result.tracking_token)}">Статус</a><button type="button" class="text-link" data-copy-link="${escapeHtml(link)}">Скопировать личную ссылку</button></div><div id="sent-appeal"></div>`;
     form.elements.description.value = "";
     userTouched = { type: false, severity: false, area: false };
     clearPhoto();
     invalidatePlan();
-    await refresh();
+    await Promise.all([refresh(), showAppeal(result.defect_id)]);
   });
 });
+
+/** The next step after sending. The report is already saved, so a failure here is not shown. */
+async function showAppeal(defectId) {
+  try {
+    const defect = await api(`/defects/${defectId}`);
+    if (defect.status !== "fixed") $("#sent-appeal").innerHTML = appealPanel(defect);
+  } catch {
+    $("#sent-appeal").innerHTML = "";
+  }
+}
 
 document.addEventListener("click", async (event) => {
   const copy = event.target.closest("[data-copy-link]");
   if (!copy) return;
-  const input = copy.parentElement.querySelector("input");
   try {
-    await navigator.clipboard.writeText(input.value);
-    copy.textContent = "Скопировано ✓";
+    await navigator.clipboard.writeText(copy.dataset.copyLink);
+    copy.textContent = "Ссылка скопирована ✓";
   } catch {
-    input.select();
-    copy.textContent = "Нажмите Ctrl+C";
+    prompt("Скопируйте личную ссылку:", copy.dataset.copyLink);
   }
 });

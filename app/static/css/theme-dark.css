@@ -659,10 +659,6 @@
   background: #171816;
   border: 1px solid #343930;
 }
-:root[data-theme="dark"] .track-link input {
-  border: 1px solid #353832;
-  background: #141414;
-}
 :root[data-theme="dark"] .photo-tile {
   background: #151615;
 }
@@ -682,9 +678,20 @@
 :root[data-theme="dark"] .repair-check small {
   color: var(--muted, #a1a79c);
 }
-:root[data-theme="dark"] .appeal textarea {
+:root[data-theme="dark"] .appeal-panel {
+  border: 1px solid #b9c98f;
+  background: #161714;
+}
+:root[data-theme="dark"] .appeal-address input,
+:root[data-theme="dark"] [data-appeal-text] {
   border: 1px solid #353633;
   background: #141414;
+}
+:root[data-theme="dark"] .repair-slider {
+  background: #152820;
+}
+:root[data-theme="dark"] .repair-slider:focus-within {
+  outline: 3px solid #8fb8a1;
 }
 :root[data-theme="dark"] .after-photo-form input[type="text"] {
   border: 1px solid #353633;

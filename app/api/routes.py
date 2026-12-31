@@ -329,6 +329,7 @@ def stats(db: DB) -> dict:
         "top_10": [d for d in items if d["status"] in {"new", "confirmed"}][:10],
         "map": {"lat": settings.map_lat, "lon": settings.map_lon, "bbox": settings.demo_bbox},
         "admin_required": bool(settings.admin_token),
+        "latest_repair": photos.latest_repair(db),
         "synthetic_data_present": bool(
             db.scalar(select(Report.id).where(Report.description.like("[SYNTHETIC]%")).limit(1))
         ),

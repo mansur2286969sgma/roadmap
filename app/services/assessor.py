@@ -18,7 +18,7 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from typing import Annotated
 
 import httpx
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 from app.config import settings
 from app.schemas import DefectType
@@ -50,7 +50,10 @@ length_m and width_m to null: do not guess the size.
 - Look for depth: broken edges, shadow inside, exposed gravel or base layer.
 - Water hides depth. Then say so and do not go above 4 unless the size alone justifies it.
 - Compare the defects with each other: a clearly worse one must not get a lower grade.
-- A patch of cracked, crumbling or puddled asphalt without a clear hole is 1-2, however long it is.
+- hole_visible: true only when you can point to a broken edge with a drop behind it: a hole, a step,
+a collapsed or raised part; water filling a hole counts. Loose gravel, ravelling, a worn or patched
+top layer, stains, shadows, cracks and puddles on level asphalt are false. Then the severity is 1-2,
+however large the area is and however many such spots there are.
 - If a manhole cover is visible inside the damage, the type is manhole, even when the asphalt around
 it has collapsed. Grade the drop between the road and the cover.
 - pothole: hole or broken-out asphalt, also cracks. bump: heave or rut. manhole: sunken, protruding
@@ -89,12 +92,20 @@ class Assessment(BaseModel):
     regions: list[int] = []
     defect_type: DefectType
     severity: Annotated[int, Field(ge=1, le=5)]
+    hole_visible: bool | None = None
     scale_visible: bool
     scale_reference: str | None = None
     length_m: Annotated[float | None, Field(ge=0, le=100)] = None
     width_m: Annotated[float | None, Field(ge=0, le=100)] = None
     reason: str = ""
     box_2d: list[float] | None = None
+
+    @model_validator(mode="after")
+    def no_hole_no_high_grade(self) -> "Assessment":
+        """The model tends to overrate loose gravel and worn asphalt; its own answer limits it."""
+        if self.defect_type is DefectType.pothole and self.hole_visible is False:
+            self.severity = min(self.severity, 2)
+        return self
 
     @field_validator("box_2d", mode="before")
     @classmethod
@@ -149,6 +160,7 @@ DEFECT_SCHEMA = {
             "minItems": 4,
             "maxItems": 4,
         },
+        "hole_visible": {"type": "boolean"},
         "scale_visible": {"type": "boolean"},
         "scale_reference": {"type": ["string", "null"]},
         "length_m": {"type": ["number", "null"]},
@@ -161,6 +173,7 @@ DEFECT_SCHEMA = {
         "regions",
         "defect_type",
         "box_2d",
+        "hole_visible",
         "scale_visible",
         "scale_reference",
         "length_m",
@@ -168,7 +181,15 @@ DEFECT_SCHEMA = {
         "reason",
         "severity",
     ],
-    "required": ["regions", "defect_type", "box_2d", "scale_visible", "reason", "severity"],
+    "required": [
+        "regions",
+        "defect_type",
+        "box_2d",
+        "hole_visible",
+        "scale_visible",
+        "reason",
+        "severity",
+    ],
 }
 SCHEMA = {
     "type": "object",

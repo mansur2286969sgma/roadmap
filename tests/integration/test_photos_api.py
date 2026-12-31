@@ -151,6 +151,38 @@ def test_repair_check_compares_both_photos_and_keeps_the_status(client, monkeypa
     assert notes == {"report": None, "after": "Ровная заплатка"}
 
 
+def test_home_repair_needs_both_the_model_and_a_person(client, monkeypatch):
+    created = report(client)
+    defect = f"/defects/{created['defect_id']}"
+    before = client.post(
+        f"/reports/{created['id']}/photo",
+        files=image_file(),
+        data={"token": created["tracking_token"]},
+    ).json()
+    after = client.post(f"{defect}/photos", files=image_file((40, 140, 90))).json()
+
+    def shown():
+        repair = client.get("/stats").json()["latest_repair"]
+        return repair and repair["defect_id"] == created["defect_id"]
+
+    for status in ("confirmed", "in_progress", "fixed"):
+        client.patch(f"{defect}/status", json={"status": status})
+    assert not shown()  # a person says "fixed", the photos have not been compared
+
+    monkeypatch.setattr("app.api.routes.check_repair", lambda *_: RepairCheck(verdict="partial"))
+    client.post(f"/photos/{after['id']}/check")
+    assert not shown()
+
+    monkeypatch.setattr("app.api.routes.check_repair", lambda *_: RepairCheck(verdict="fixed"))
+    client.post(f"/photos/{after['id']}/check")
+    repair = client.get("/stats").json()["latest_repair"]
+    assert (repair["before_url"], repair["after_url"]) == (before["url"], after["url"])
+    assert repair["days"] == 0
+
+    client.patch(f"/photos/{before['id']}", json={"hidden": True})
+    assert not shown()
+
+
 def test_day_budget_covers_recognition_and_repair_checks(client, monkeypatch):
     from app.security import limiter
 

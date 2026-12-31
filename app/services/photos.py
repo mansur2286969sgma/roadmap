@@ -11,11 +11,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from PIL import Image, ImageOps, UnidentifiedImageError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.models import Defect, Photo, Report
+from app.models import Defect, Photo, Report, StatusHistory
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_SIDE = 1600
@@ -120,6 +120,38 @@ def photo_before(session: Session, defect_id: int) -> Photo | None:
         .order_by(Photo.created_at.desc(), Photo.id.desc())
         .limit(1)
     )
+
+
+def latest_repair(session: Session) -> dict | None:
+    """The last repair confirmed twice: the vision model saw it, a person set the status."""
+    fixed_at = (
+        select(func.max(StatusHistory.changed_at))
+        .where(StatusHistory.defect_id == Defect.id, StatusHistory.new_status == "fixed")
+        .scalar_subquery()
+    )
+    rows = session.execute(
+        select(Photo, Defect, fixed_at)
+        .join(Defect, Defect.id == Photo.defect_id)
+        .where(
+            Photo.kind == "after",
+            Photo.hidden.is_(False),
+            Photo.verdict == "fixed",
+            Defect.status == "fixed",
+        )
+        .order_by(Photo.created_at.desc(), Photo.id.desc())
+        .limit(10)
+    )
+    for after, defect, changed_at in rows:
+        before = photo_before(session, defect.id)
+        if before and changed_at:
+            return {
+                "defect_id": defect.id,
+                "defect_type": defect.defect_type,
+                "before_url": f"/photos/{before.file_key}.jpg",
+                "after_url": f"/photos/{after.file_key}.jpg",
+                "days": max((changed_at - defect.first_reported_at).days, 0),
+            }
+    return None
 
 
 def cover_thumbs(session: Session) -> dict[int, str]:
