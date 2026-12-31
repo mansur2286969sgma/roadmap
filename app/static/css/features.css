@@ -1201,3 +1201,13 @@ a.button {
   color: var(--green);
   font-size: 12px;
 }
+
+/* With few defects the list takes the free height instead of leaving a hole in the column. */
+.insights .urgent-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.insights .urgent-card .card-bottom-link {
+  margin-top: auto;
+}

@@ -6,7 +6,7 @@ import {
   gradeColors,
   level,
   money,
-  number,
+  plural,
   roads,
   score,
   statuses,
@@ -38,6 +38,11 @@ export function initMap(config) {
     $("#tile-warning").hidden = false;
   });
   markerLayer = L.layerGroup().addTo(state.map);
+  // Zooming moves the point under an open popup: bring the whole popup back into view.
+  let openPopup = null;
+  state.map.on("popupopen", ({ popup }) => (openPopup = popup));
+  state.map.on("popupclose", () => (openPopup = null));
+  state.map.on("zoomend", () => openPopup?.update());
 }
 
 export function addTiles(target) {
@@ -58,7 +63,7 @@ export function drawMap() {
   if (planIds && $("#map-plan-only").checked) visible = visible.filter((d) => planIds.has(d.id));
   $("#map-count").textContent = planIds
     ? `${visible.length} на карте · ${planIds.size} в плане`
-    : `${number.format(visible.length)} дефектов на карте`;
+    : `${plural(visible.length, "дефект", "дефекта", "дефектов")} на карте`;
   const showZones = mapLayer === "condition" && !planIds;
   if (showZones)
     $("#map-count").textContent = `Участков с сообщениями: ${state.condition?.zones.length ?? 0}`;

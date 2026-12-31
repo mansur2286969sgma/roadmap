@@ -295,6 +295,16 @@ def test_missed_pit_is_added_and_an_unnumbered_repeat_is_recognised():
     assert second["confidence"] is None
 
 
+def test_find_of_one_model_gets_no_high_grade_while_the_detector_works():
+    new = grade(box_2d=[800, 0, 1000, 200], severity=5)
+    (seen,) = combine(detection(), Grading(defects=[new]), SIZE)["defects"]
+    assert (seen["severity"], seen["unconfirmed"]) == (3, True)
+    (alone,) = combine(detection(), Grading(defects=[new]), SIZE, False)["defects"]
+    assert (alone["severity"], alone["unconfirmed"]) == (5, False)
+    (both,) = combine(detection(at(1, 1)), Grading(defects=[grade(1, severity=5)]), SIZE)["defects"]
+    assert (both["severity"], both["unconfirmed"]) == (5, False)
+
+
 def test_agreement_without_grades():
     one = detection(at(100, 100))
     assert combine(one, None) == {**one, "agreement": None}

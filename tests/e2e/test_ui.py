@@ -85,6 +85,27 @@ def test_map_and_defect_card(page):
     assert "#" in page.text_content("#defect-detail h2")
 
 
+def test_popup_stays_whole_after_zooming_out(page):
+    page.click("#urgent-list .urgent-item")
+    defect = page.text_content("#defect-detail h2").split("#")[1]
+    page.click("#close-dialog")
+    page.evaluate(
+        """async (id) => {
+            const { focusDefect } = await import("/static/js/views/map.js");
+            await focusDefect(id);
+        }""",
+        int(defect),
+    )
+    page.wait_for_selector(".leaflet-popup")
+    for _ in range(4):
+        page.click(".leaflet-control-zoom-out")
+        page.wait_for_timeout(450)
+    popup = page.locator(".leaflet-popup-content-wrapper").bounding_box()
+    city = page.locator("#map").bounding_box()
+    assert popup["y"] >= city["y"] and popup["x"] >= city["x"]
+    assert page.text_content("#map-count").endswith("на карте")
+
+
 def test_registry_search_sort_and_export_link(page):
     go(page, "priorities")
     page.fill("#table-search", "1")

@@ -26,6 +26,8 @@ TIMEOUT_SECONDS = 45.0
 MIN_OVERLAP = 0.15
 # More boxes than this make the grading slow; the rest keep the estimate from the box size.
 MAX_REGIONS = 12
+# A find that only one of the two models made is worth a look, but not a high grade.
+MAX_UNCONFIRMED_SEVERITY = 3
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
@@ -238,14 +240,20 @@ def enclosing(boxes: list[dict[str, Any]]) -> dict[str, float]:
 
 
 def with_grade(
-    found: list[dict[str, Any]], grade: Assessment, box: dict[str, float] | None
+    found: list[dict[str, Any]],
+    grade: Assessment,
+    box: dict[str, float] | None,
+    detector_answered: bool = True,
 ) -> dict[str, Any]:
     """One defect of the final list. ``found`` is what the detector had for it, maybe nothing."""
     places = [d["bbox"] for d in found if has_place(d["bbox"])]
+    unconfirmed = detector_answered and not found
+    limit = MAX_UNCONFIRMED_SEVERITY if unconfirmed else 5
     return {
         "defect_type": grade.defect_type,
         "raw_class": found[0]["raw_class"] if found else "vision",
-        "severity": grade.severity,
+        "severity": min(grade.severity, limit),
+        "unconfirmed": unconfirmed,
         "severity_source": "vision",
         "reason": grade.reason or None,
         "scale_reference": grade.scale_reference if grade.scale_visible else None,
@@ -257,7 +265,10 @@ def with_grade(
 
 
 def combine(
-    detection: dict[str, Any], grading: Grading | None, size: tuple[int, int] | None = None
+    detection: dict[str, Any],
+    grading: Grading | None,
+    size: tuple[int, int] | None = None,
+    detector_answered: bool = True,
 ) -> dict[str, Any]:
     """Put the vision model's grades on the detected defects and sort by severity.
 
@@ -279,7 +290,8 @@ def combine(
                 numbers = [nearest]
         if not numbers and grade.regions:
             continue  # the same region graded twice
-        result.append(with_grade([waiting.pop(n) for n in numbers], grade, box))
+        found = [waiting.pop(n) for n in numbers]
+        result.append(with_grade(found, grade, box, detector_answered))
     agreement = True if result else (False if detection["defects"] else None)
     result += [{**d, "doubted": n in grading.not_defects} for n, d in waiting.items()]
     # A rough estimate never outranks a real grade: the form is filled from the first defect.
@@ -310,4 +322,4 @@ def analyze_road_image(image_bytes: bytes, mime_type: str = "image/jpeg") -> dic
         vision_error = str(error)
         if failure:
             raise failure from error
-    return {**combine(detection, grading, size), "vision_error": vision_error}
+    return {**combine(detection, grading, size, not failure), "vision_error": vision_error}

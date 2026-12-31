@@ -70,6 +70,12 @@ export const badge = (d) =>
 
 export const locationText = (d) => `${d.lat.toFixed(5)}, ${d.lon.toFixed(5)}`;
 
+const pluralRule = new Intl.PluralRules("ru-RU");
+
+/** plural(21, "день", "дня", "дней") → "21 день" */
+export const plural = (n, one, few, many) =>
+  `${number.format(n)} ${{ one, few, many }[pluralRule.select(n)] ?? few}`;
+
 export const signedNumber = (n) => `${n > 0 ? "+" : ""}${number.format(n)}`;
 
 export const signedScore = (n) => `${n > 0 ? "+" : ""}${score(Math.abs(n) < 1e-10 ? 0 : n)}`;

@@ -267,7 +267,8 @@ function detectionItem(d, i) {
       ? ""
       : `<small>Уверенность в находке ${Math.round(d.confidence * 100)}%</small><div class="confidence-bar"><span style="width:${Math.round(d.confidence * 100)}%"></span></div>`;
   const reason = d.reason || (d.doubted && "Второй ИИ не увидел здесь дефекта");
-  const why = reason ? `<p class="detected-reason">${escapeHtml(reason)}</p>` : "";
+  const lone = d.unconfirmed ? "<small>Заметил только Gemini, проверьте на месте</small>" : "";
+  const why = (reason ? `<p class="detected-reason">${escapeHtml(reason)}</p>` : "") + lone;
   // The box size alone says nothing about danger, so such a grade is not shown.
   const grade = isGraded(d)
     ? `<span class="score-badge ${level(d.severity / 5)}">${d.severity}/5</span>`
